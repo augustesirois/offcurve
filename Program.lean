@@ -303,6 +303,50 @@ plus the fee within the buyer's maximum (with no wrap-around). Returns what the 
   SolanaM.require (c + f ≥ c && c + f ≤ maxPay) errPriceAboveMax
   return c
 
+/-- Every check of a take, before anything moves. All reads come first, then the clock (only for an offer that
+expires) and the price check, which use the stack. Returns what the seller gets. Writes nothing to any account. -/
+@[noinline] def takeCheck (buyer offer seller mint vault feeBox tokProg sysProg : AccountView) (progId ix : Ptr) :
+    SolanaM UInt64 := do
+  SolanaM.require (← AccountView.isSigner buyer) Err.missingRequiredSignature
+  checkOffer offer progId
+  checkNamed offer seller mint vault tokProg
+  checkSystemProg sysProg
+  SolanaM.require (← keyIs (AccountView.keyPtr feeBox) FEE_BOX0 FEE_BOX1 FEE_BOX2 FEE_BOX3) errFeeBox
+  SolanaM.require (← pubkeyEq (AccountView.ownerPtr feeBox) progId) errFeeBox
+  -- a private offer: only its taker (`takerOk` passes any buyer of an offer that isn't private)
+  let priv ← AccountView.readDataU8 offer oPrivate
+  let isTaker ← pubkeyEq (AccountView.dataPtr offer + oTaker) (AccountView.keyPtr buyer)
+  SolanaM.require (takerOk priv isTaker) errNotTaker
+  let qty ← loadU64 ix 8
+  let maxPay ← loadU64 ix 16
+  let amount ← AccountView.readDataU64 offer oAmount
+  let price ← AccountView.readDataU64 offer oPrice
+  let sold ← AccountView.readDataU64 offer oSold
+  let expires ← AccountView.readDataU8 offer oExpires
+  let expiry ← AccountView.readDataU64 offer oExpiry
+  -- an offer that expires: only before its expiry
+  if expires == 1 then
+    let now ← nowUnix
+    SolanaM.require (liveOk expires now expiry) errExpired
+  quote qty maxPay amount price sold
+
+/-- A take, once its accounts are found: the checks, then the SOL to the seller and the fee box, then the tokens
+out of the vault, then the offer's count of sold tokens. -/
+@[noinline] def takeWith (buyer offer seller auth mint vault buyerTok feeBox tokProg sysProg : AccountView)
+    (progId ix : Ptr) : SolanaM Unit := do
+  let c ← takeCheck buyer offer seller mint vault feeBox tokProg sysProg progId ix
+  let f ← feeOf c
+  let qty ← loadU64 ix 8
+  let sold ← AccountView.readDataU64 offer oSold
+  let bump ← AccountView.readDataU8 offer oBump
+  let decimals ← AccountView.readDataU8 offer oDecimals
+  -- the SOL: the price to the seller, the fee to the fee box
+  systemTransfer sysProg buyer seller c
+  systemTransfer sysProg buyer feeBox f
+  -- the tokens, out of the vault, signed by the authority
+  tokenTransferCheckedSigned tokProg vault mint buyerTok auth qty decimals tagOffr (AccountView.keyPtr offer) bump
+  AccountView.writeDataU64 offer oSold (sold + qty)
+
 /-- `take`: buy `qty` tokens, paying at most `maxPay` lamports in all. -/
 @[noinline] def take (a0 : AccountView) (progId ix : Ptr) (ixLen : UInt64) : SolanaM Unit := do
   SolanaM.require (ixLen == 24) Err.invalidInstructionData
@@ -316,38 +360,7 @@ plus the fee within the buyer's maximum (with no wrap-around). Returns what the 
   let feeBox ← next buyerTok
   let tokProg ← next feeBox
   let sysProg ← next tokProg
-  SolanaM.require (← AccountView.isSigner buyer) Err.missingRequiredSignature
-  checkOffer offer progId
-  checkNamed offer seller mint vault tokProg
-  checkSystemProg sysProg
-  SolanaM.require (← keyIs (AccountView.keyPtr feeBox) FEE_BOX0 FEE_BOX1 FEE_BOX2 FEE_BOX3) errFeeBox
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr feeBox) progId) errFeeBox
-  let d := AccountView.dataPtr offer
-  -- a private offer: only its taker
-  let priv ← AccountView.readDataU8 offer oPrivate
-  if priv == 1 then
-    SolanaM.require (takerOk priv (← pubkeyEq (d + oTaker) (AccountView.keyPtr buyer))) errNotTaker
-  -- an offer that expires: only before its expiry
-  let expires ← AccountView.readDataU8 offer oExpires
-  if expires == 1 then
-    let now ← nowUnix
-    SolanaM.require (liveOk expires now (← AccountView.readDataU64 offer oExpiry)) errExpired
-  let qty ← loadU64 ix 8
-  let maxPay ← loadU64 ix 16
-  let amount ← AccountView.readDataU64 offer oAmount
-  let price ← AccountView.readDataU64 offer oPrice
-  let sold ← AccountView.readDataU64 offer oSold
-  let c ← quote qty maxPay amount price sold
-  let f ← feeOf c
-  -- the SOL: the price to the seller, the fee to the fee box
-  systemTransfer sysProg buyer seller c
-  if f > 0 then
-    systemTransfer sysProg buyer feeBox f
-  -- the tokens, out of the vault, signed by the authority
-  let bump ← AccountView.readDataU8 offer oBump
-  let decimals ← AccountView.readDataU8 offer oDecimals
-  tokenTransferCheckedSigned tokProg vault mint buyerTok auth qty decimals tagOffr (AccountView.keyPtr offer) bump
-  AccountView.writeDataU64 offer oSold (sold + qty)
+  takeWith buyer offer seller auth mint vault buyerTok feeBox tokProg sysProg progId ix
 
 /-- `cancel`: the seller takes back everything in the vault and the offer's lamports; the offer closes. -/
 @[noinline] def cancel (a0 : AccountView) (progId : Ptr) : SolanaM Unit := do

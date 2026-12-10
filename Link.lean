@@ -3,6 +3,8 @@ import Otc
 import Link.Basic
 import Link.System
 import Link.Take
+import Link.Close
+import Link.Cancel
 
 /-!
 # The program agrees with the model

@@ -362,15 +362,9 @@ out of the vault, then the offer's count of sold tokens. -/
   let sysProg ← next tokProg
   takeWith buyer offer seller auth mint vault buyerTok feeBox tokProg sysProg progId ix
 
-/-- `cancel`: the seller takes back everything in the vault and the offer's lamports; the offer closes. -/
-@[noinline] def cancel (a0 : AccountView) (progId : Ptr) : SolanaM Unit := do
-  let seller := a0
-  let offer ← next seller
-  let auth ← next offer
-  let mint ← next auth
-  let vault ← next mint
-  let sellerTok ← next vault
-  let tokProg ← next sellerTok
+/-- A cancel, once its accounts are found. -/
+@[noinline] def cancelWith (seller offer auth mint vault sellerTok tokProg : AccountView) (progId : Ptr) :
+    SolanaM Unit := do
   SolanaM.require (← AccountView.isSigner seller) Err.missingRequiredSignature
   checkOffer offer progId
   checkNamed offer seller mint vault tokProg
@@ -385,6 +379,17 @@ out of the vault, then the offer's count of sold tokens. -/
   -- the offer closes: its data is zeroed and its lamports go to the seller
   zeroWords (AccountView.dataPtr offer) 0 (oSize >>> 3)
   moveLamports offer seller (← AccountView.lamports offer)
+
+/-- `cancel`: the seller takes back everything in the vault and the offer's lamports; the offer closes. -/
+@[noinline] def cancel (a0 : AccountView) (progId : Ptr) : SolanaM Unit := do
+  let seller := a0
+  let offer ← next seller
+  let auth ← next offer
+  let mint ← next auth
+  let vault ← next mint
+  let sellerTok ← next vault
+  let tokProg ← next sellerTok
+  cancelWith seller offer auth mint vault sellerTok tokProg progId
 
 /-- `sweep`: everything in the fee box above its rent goes to the fee wallet. Anyone may call it. -/
 @[noinline] def sweep (a0 : AccountView) (progId : Ptr) : SolanaM Unit := do

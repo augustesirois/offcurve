@@ -223,9 +223,36 @@ Rust is needed for the tests.
   changes nothing, or moves the fee box's balance above its rent to the fixed fee wallet and changes
   nothing else.
 
+[Link/Take.lean](Link/Take.lean) and [Link/Cancel.lean](Link/Cancel.lean) cover `take` and `cancel`
+as whole instructions, byte by byte through lean-svm's semantics:
+
+- `takeWith_ok`: if a take succeeds, every check held (signer, offer owner and status, the named seller,
+  mint, vault and token program, the real System program and fee box, the private taker, the expiry), and
+  the size and price passed `quote`. Then the buyer paid exactly the price plus the fee, the seller got
+  exactly the price, the fee box exactly the fee, the vault gave exactly the tokens asked for to the
+  buyer's token account, and the offer's sold count rose by that much. No other byte of memory changed,
+  except the stack the calls used.
+- `cancelWith_ok`: if a cancel succeeds, the seller signed and the offer was an open offer of this
+  program naming that seller, mint, vault and token program. Then every token in the vault went to the
+  seller's token account, the vault's and the offer's lamports all went to the seller (both end at 0),
+  and the offer's 168 data bytes are zero. Nothing else changed, except the stack and the closed vault's
+  own fields, which the token program may wipe.
+- `take_accounts`, `cancel_accounts`: each instruction reads its accounts in order and changes nothing
+  before the part above runs.
+
+These theorems rest on stated assumptions, not hidden ones:
+- the accounts lie above the stack, in input order, at least 512 bytes apart, with the vault's data
+  ending before the next account and within Solana's 10 MiB, as the runtime lays them out;
+- the other programs behave as specified: the token program's `TransferChecked` (lean-solana-kit's
+  `TransferCheckedSpec`), its `CloseAccount` (`CloseAccountSpec`, in [Link/Close.lean](Link/Close.lean)),
+  and the System program's `Transfer` (`SystemTransferSpec`, in [Link/System.lean](Link/System.lean)).
+  Each spec says what a successful call may change, and nothing more.
+
 **Not yet proven:**
-- `make`, `take` and `cancel` as whole instructions, through their calls to the token and System
-  programs;
+- `make` as a whole instruction. Its zero-amount check calls `TransferChecked` from the vault to itself,
+  which the token spec doesn't describe;
+- that a cancel always succeeds. The model proves the seller can always cancel; the program proofs say
+  what a successful call does, not that it succeeds;
 - that the compiled bytes match the Lean code. lean-svm's compiler is not verified, and its open
   issues are listed in its repository.
 
@@ -240,7 +267,7 @@ lake env lean scripts/CheckAxioms.lean
 
 - `lake build` builds the model, the proofs and the scenarios in
   [Tests/Scenarios.lean](Tests/Scenarios.lean). A failed `#guard` fails the build.
-- `CheckAxioms.lean` fails if any declaration in `Otc` uses an axiom beyond `propext`,
+- `CheckAxioms.lean` fails if any declaration in `Otc`, `Program` or `Link` uses an axiom beyond `propext`,
   `Classical.choice` and `Quot.sound`. A `sorry` or a `native_decide` would show up there.
 - The model and its proofs use core Lean 4.36.0 only, with no Mathlib. The program needs
   lean-solana-kit v0.2.0, which brings lean-svm at commit `0b534f9`.

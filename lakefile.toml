@@ -1,8 +1,14 @@
 name = "otc"
 version = "0.1.0"
-defaultTargets = ["Otc", "Tests"]
+defaultTargets = ["Otc", "Tests", "Program"]
 
-# The model and its proofs: core Lean only (no Mathlib).
+# lean-solana-kit: proven building blocks for programs; it brings lean-svm, the compiler from Lean to sBPF.
+[[require]]
+name = "lean-solana-kit"
+git = "https://github.com/MidTermDev/lean-solana-kit"
+rev = "v0.2.0"
+
+# The model and its proofs: core Lean only (no Mathlib, no kit).
 [[lean_lib]]
 name = "Otc"
 
@@ -10,3 +16,7 @@ name = "Otc"
 [[lean_lib]]
 name = "Tests"
 globs = ["Tests.+"]
+
+# The on-chain program.
+[[lean_lib]]
+name = "Program"

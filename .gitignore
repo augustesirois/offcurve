@@ -1,5 +1,6 @@
 .lake/
 target/
+build/
 node_modules/
 .env
 *.log

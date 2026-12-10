@@ -5,11 +5,16 @@ Buyers take all of it or part of it, and each take swaps both sides in one trans
 sides are paid or nothing happens. The trade never touches a bonding curve or a pool, so it doesn't
 move the chart.
 
-This repository holds the [Lean 4](https://lean-lang.org/) model of the desk and the proofs of its
-promises. They hold for **every** amount and **every** sequence of calls, by anyone, on any number of
-offers. The on-chain program, written in Lean with
-[lean-svm](https://github.com/aeyakovenko/lean-svm), comes next. It will be tied to this model by its
-own proofs.
+This repository holds three things:
+
+- the [Lean 4](https://lean-lang.org/) model of the desk ([Otc/](Otc/));
+- the proofs of its promises, which hold for **every** amount and **every** sequence of calls, by
+  anyone, on any number of offers;
+- the on-chain program ([Program.lean](Program.lean)), written in Lean and compiled to Solana bytecode
+  by [lean-svm](https://github.com/aeyakovenko/lean-svm).
+
+Proofs tying the program to the model come next. Until then the program is **tested** against the
+model, not proven.
 
 ## The desk
 
@@ -132,6 +137,77 @@ These are by design, not hidden. None of them breaks a stated property.
   more than one big fill (`cost_split`). That is the buyer's choice, and the seller is never paid less
   than the exact share.
 
+## The program
+
+[Program.lean](Program.lean) is about 390 lines of Lean (with comments) that lean-svm compiles to a 12 KB program. It has a
+392-byte stack frame and no heap. It uses lean-svm's call helpers for token and SOL transfers, and
+[lean-solana-kit](https://github.com/MidTermDev/lean-solana-kit) v0.2.0 for lamport moves.
+
+**Accounts.**
+
+- **Offer.** A fresh keypair account that must sign `make`, so nobody can create or claim it first.
+- **Vault.** A token account owned by the program address `["offr", offer, bump]`.
+  - `make` proves that address can sign for the vault, with a signed transfer of 0 tokens from the
+    vault to itself.
+  - So a wrong bump can't lock tokens in, and `cancel` can always sign.
+- **Fee box.** A program-owned account at a fixed address. Only `sweep` empties it, and only to the
+  fixed fee wallet.
+- No account may appear twice in an instruction. So the buyer can't be the seller, and the vault can't
+  be anyone's own token account.
+
+**Mints.** A mint must:
+- belong to SPL Token or Token-2022;
+- be initialized;
+- have no freeze authority;
+- not be wrapped SOL;
+- list only these Token-2022 extensions: mint close authority, metadata pointer and metadata, group
+  pointer and group, member pointer and member.
+
+Everything else is refused, including extensions Token-2022 adds later.
+
+**Before deploy.** `FEE_BOX`, `FEE_WALLET` and `FEE_BPS` at the top of the file are placeholders. They
+must be set to the real values. `fee_le_cap` checks the fee against the 1% cap at build time.
+
+**Where the program allows a little more than the model:**
+- A buyer may have the tokens sent to any token account of the mint.
+- A seller may have a cancel's tokens sent to any token account of the mint.
+
+The model sends both to the wallet's own token account. Each is the signer's own choice and changes no
+one else's balance.
+
+### Tests
+
+[litesvm/](litesvm/) runs the compiled program in LiteSVM, which is Agave's runtime with the real SPL Token
+and Token-2022 programs.
+
+- **Fixed scenarios** for both token programs: the model's scenarios plus attacks.
+  - Wrong mint, vault, seller, fee box or fee wallet.
+  - Taking more than is left, or paying above the buyer's maximum.
+  - A private offer taken by someone else, or an expired offer taken.
+  - A cancel by someone other than the seller.
+  - A wrong bump, or a vault owned by someone else.
+  - Tokens sent straight into a vault.
+- **Refused mints:** freeze authority, transfer fee, transfer hook, permanent delegate, non-transferable,
+  pausable.
+- **Long random runs:** six wallets and two mints make, take and cancel in random order. After every step:
+  - every outcome must be what the model predicts;
+  - every amount moved must be exactly the model's;
+  - the totals of SOL and of each mint must be unchanged;
+  - every seller must have been paid at least the exact share of what they sold.
+
+Compute units in LiteSVM, with SPL Token:
+
+| make | take | cancel | sweep |
+|---|---|---|---|
+| ~3,100 | ~4,400 | ~3,000 | ~160 |
+
+```bash
+scripts/test.sh          # proofs, axiom check, build, tests (2,000 random steps per seed)
+scripts/test.sh 20000    # longer random runs
+```
+
+Rust is needed for the tests.
+
 ## Building
 
 Install [elan](https://github.com/leanprover/elan), then run:
@@ -145,10 +221,14 @@ lake env lean scripts/CheckAxioms.lean
   [Tests/Scenarios.lean](Tests/Scenarios.lean). A failed `#guard` fails the build.
 - `CheckAxioms.lean` fails if any declaration in `Otc` uses an axiom beyond `propext`,
   `Classical.choice` and `Quot.sound`. A `sorry` or a `native_decide` would show up there.
-- The project uses core Lean 4.36.0 only, with no Mathlib.
+- The model and its proofs use core Lean 4.36.0 only, with no Mathlib. The program needs
+  lean-solana-kit v0.2.0, which brings lean-svm at commit `0b534f9`.
 
 ## Credits
 
 The structure of these proofs follows the Lean proofs of the escrow and fundraiser examples in
 [quicknode/solana-program-examples](https://github.com/quicknode/solana-program-examples) (MIT):
 whole-run invariants, per-step totals, and "succeeds exactly when" theorems.
+
+The program follows lean-svm's `DutchAuction` example and its call helpers (Apache-2.0). Its
+Token-2022 extension reader follows [Decide](https://github.com/augustesirois/decide)'s.

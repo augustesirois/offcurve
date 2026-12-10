@@ -13,8 +13,9 @@ This repository holds three things:
 - the on-chain program ([Program.lean](Program.lean)), written in Lean and compiled to Solana bytecode
   by [lean-svm](https://github.com/aeyakovenko/lean-svm).
 
-Proofs tying the program to the model come next. Until then the program is **tested** against the
-model, not proven.
+[Link.lean](Link.lean) proves parts of the program equal to the model (see below). The rest of the
+program, the calls it makes to the token and System programs, and the compiled bytes are **tested**
+against the model, not proven.
 
 ## The desk
 
@@ -199,7 +200,7 @@ Compute units in LiteSVM, with SPL Token:
 
 | make | take | cancel | sweep |
 |---|---|---|---|
-| ~3,100 | ~4,400 | ~3,000 | ~160 |
+| ~3,100 | ~4,500 | ~3,000 | ~160 |
 
 ```bash
 scripts/test.sh          # proofs, axiom check, build, tests (2,000 random steps per seed)
@@ -207,6 +208,26 @@ scripts/test.sh 20000    # longer random runs
 ```
 
 Rust is needed for the tests.
+
+### What is proven about the program
+
+[Link.lean](Link.lean) holds theorems about the program's own Lean code, the code lean-svm compiles:
+
+- `quote_agrees`: when the program accepts a take's size and price, the model accepts the same numbers,
+  and the seller gets exactly the model's price, rounded up the same way, with no 64-bit wrap-around.
+  So every take the model refuses for its size or price, the program refuses too.
+- `feeOf_agrees`: the program's fee is the model's fee at the deployed rate, which is within the cap.
+- `takerOk_agrees`, `liveOk_agrees`: the private-taker and expiry checks are the model's. An offer can't
+  be taken at its expiry second or after.
+- `sweep_ok`, `sweep_moves`: the whole `sweep` instruction. Whatever accounts are passed, it either
+  changes nothing, or moves the fee box's balance above its rent to the fixed fee wallet and changes
+  nothing else.
+
+**Not yet proven:**
+- `make`, `take` and `cancel` as whole instructions, through their calls to the token and System
+  programs;
+- that the compiled bytes match the Lean code. lean-svm's compiler is not verified, and its open
+  issues are listed in its repository.
 
 ## Building
 

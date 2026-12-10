@@ -285,6 +285,24 @@ authority's seeds. Written as lean-svm writes its own calls (`CPI.lean`). -/
 /-- The fee on `c`: `⌊c × FEE_BPS / 10000⌋` (the model's `fee`). -/
 @[inline] def feeOf (c : UInt64) : SolanaM UInt64 := mulDiv64 c FEE_BPS 10000
 
+/-- A private offer (`priv = 1`) may be taken only by its taker. `Link.takerOk_agrees`: the model's `mayTake`. -/
+@[inline] def takerOk (priv : UInt8) (isTaker : Bool) : Bool := priv != 1 || isTaker
+
+/-- An offer that expires (`expires = 1`) may be taken only strictly before its expiry. `Link.liveOk_agrees`:
+the model's `live`. -/
+@[inline] def liveOk (expires : UInt8) (now expiry : UInt64) : Bool := expires != 1 || now < expiry
+
+/-- A take's price check, on the offer's numbers: at least one token, no more than are left, and the price
+plus the fee within the buyer's maximum (with no wrap-around). Returns what the seller gets.
+`Link.quote_agrees` proves it is the model's check and the model's price. -/
+@[noinline] def quote (qty maxPay amount price sold : UInt64) : SolanaM UInt64 := do
+  SolanaM.require (qty > 0) errZero
+  SolanaM.require (sold ≤ amount && qty ≤ amount - sold) errTooMuch
+  let c ← costOf qty price amount
+  let f ← feeOf c
+  SolanaM.require (c + f ≥ c && c + f ≤ maxPay) errPriceAboveMax
+  return c
+
 /-- `take`: buy `qty` tokens, paying at most `maxPay` lamports in all. -/
 @[noinline] def take (a0 : AccountView) (progId ix : Ptr) (ixLen : UInt64) : SolanaM Unit := do
   SolanaM.require (ixLen == 24) Err.invalidInstructionData
@@ -306,22 +324,21 @@ authority's seeds. Written as lean-svm writes its own calls (`CPI.lean`). -/
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr feeBox) progId) errFeeBox
   let d := AccountView.dataPtr offer
   -- a private offer: only its taker
-  if (← AccountView.readDataU8 offer oPrivate) == 1 then
-    SolanaM.require (← pubkeyEq (d + oTaker) (AccountView.keyPtr buyer)) errNotTaker
+  let priv ← AccountView.readDataU8 offer oPrivate
+  if priv == 1 then
+    SolanaM.require (takerOk priv (← pubkeyEq (d + oTaker) (AccountView.keyPtr buyer))) errNotTaker
   -- an offer that expires: only before its expiry
-  if (← AccountView.readDataU8 offer oExpires) == 1 then
+  let expires ← AccountView.readDataU8 offer oExpires
+  if expires == 1 then
     let now ← nowUnix
-    SolanaM.require (now < (← AccountView.readDataU64 offer oExpiry)) errExpired
+    SolanaM.require (liveOk expires now (← AccountView.readDataU64 offer oExpiry)) errExpired
   let qty ← loadU64 ix 8
   let maxPay ← loadU64 ix 16
   let amount ← AccountView.readDataU64 offer oAmount
   let price ← AccountView.readDataU64 offer oPrice
   let sold ← AccountView.readDataU64 offer oSold
-  SolanaM.require (qty > 0) errZero
-  SolanaM.require (qty ≤ amount - sold) errTooMuch
-  let c ← costOf qty price amount
+  let c ← quote qty maxPay amount price sold
   let f ← feeOf c
-  SolanaM.require (c + f ≥ c && c + f ≤ maxPay) errPriceAboveMax
   -- the SOL: the price to the seller, the fee to the fee box
   systemTransfer sysProg buyer seller c
   if f > 0 then

@@ -1,6 +1,6 @@
 name = "otc"
 version = "0.1.0"
-defaultTargets = ["Otc", "Tests", "Program"]
+defaultTargets = ["Otc", "Tests", "Program", "Link"]
 
 # lean-solana-kit: proven building blocks for programs; it brings lean-svm, the compiler from Lean to sBPF.
 [[require]]
@@ -20,3 +20,5 @@ globs = ["Tests.+"]
 # The on-chain program.
 [[lean_lib]]
 name = "Program"
+[[lean_lib]]
+name = "Link"

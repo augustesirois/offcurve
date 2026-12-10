@@ -1,0 +1,154 @@
+# Lean OTC desk: the model and its proofs
+
+An over-the-counter desk for Solana tokens. A seller locks tokens in an offer at a fixed price in SOL.
+Buyers take all of it or part of it, and each take swaps both sides in one transaction: either both
+sides are paid or nothing happens. The trade never touches a bonding curve or a pool, so it doesn't
+move the chart.
+
+This repository holds the [Lean 4](https://lean-lang.org/) model of the desk and the proofs of its
+promises. They hold for **every** amount and **every** sequence of calls, by anyone, on any number of
+offers. The on-chain program, written in Lean with
+[lean-svm](https://github.com/aeyakovenko/lean-svm), comes next. It will be tied to this model by its
+own proofs.
+
+## The desk
+
+| Instruction | Who | What it does |
+|---|---|---|
+| `make` | seller | Moves `amount` tokens into the offer's vault. Sets the price of all of them in lamports, an optional expiry and an optional named taker. |
+| `take` | buyer | Pays the seller `⌈qty × price / amount⌉` lamports plus the fee, and receives `qty` tokens from the vault. The buyer names the mint and the most they will pay. |
+| `cancel` | seller | Sends the whole vault back to the seller, closes the offer and returns its rent. Allowed at any time: expired or not, sold out or not. |
+| `sweep` | anyone | Sends the fee box's lamports to the fee wallet fixed in the program. |
+
+- **Fee:** a fixed rate in basis points, at most `capBps` (1%), set once at deploy. Fees go to a
+  program-owned fee box. A plain wallet would let whoever empties it block small trades, because of
+  Solana's rent rule.
+- **No admin:** the rate and the fee wallet are constants in the program. The program is deployed
+  with no upgrade authority, so nobody can change them. In the model they are a `Config` that no step
+  can change.
+
+## What is proved
+
+Each statement below is a Lean theorem, checked by `lake build`, with no `sorry`, no `native_decide`
+and no axioms beyond Lean's standard three.
+
+**What a run is.** A run starts with:
+- no offers;
+- every wallet obeying the rent rule;
+- every mint's supply fitting in a `u64`.
+
+Then it takes any steps, by anyone, in any order. A step is a successful `make`, `take`, `cancel` or
+`sweep`, or something anyone can do without the program:
+- send SOL or tokens to another wallet;
+- send tokens or SOL straight into an offer's accounts;
+- send SOL into the fee box;
+- create or close a token account;
+- let time pass.
+
+### Nothing is created or lost
+
+- `reachable_tok` ([Invariant.lean](Otc/Proofs/Invariant.lean)): every mint's total, over the
+  wallets' token accounts and the offers' vaults, is the same after any run as before it.
+- `reachable_sol`: the same for lamports, over the wallets, the offers' accounts and the fee box.
+
+### Every offer stays backed and fairly paid
+
+`reachable_inv`: after any run, every open offer satisfies the following.
+- Its vault holds at least every token not yet sold.
+- Its seller has been paid at least `sold × price / amount` exactly, with no rounding.
+- Its amount and price are positive and fit in a `u64`.
+
+### A take is a fair swap
+
+`take_pays` ([Guarantees.lean](Otc/Proofs/Guarantees.lean)) says what a successful take did:
+- The buyer received exactly `qty` tokens of the mint they named.
+- The seller received `cost`, which satisfies `qty × price ≤ cost × amount < qty × price + amount`.
+  That is at least the exact share and less than one lamport above it.
+- The fee went to the fee box, and is at most 1% of `cost`.
+- The buyer paid nothing beyond those two amounts, and no more than the `maxPay` they signed for.
+
+### Nobody gets tokens without paying, or SOL without delivering
+
+- `vault_out`: tokens leave a vault only through a `take` of that offer, which pays the seller, or
+  the seller's own `cancel`.
+- `sol_in`: the program pays SOL to a wallet in exactly three ways:
+  - a `take` pays the offer's seller for tokens the buyer received;
+  - a `cancel` gives a seller back their offer's rent;
+  - a `sweep` pays the fee wallet.
+- `terms_fixed`: an open offer's seller, mint, amount, price, expiry and taker never change.
+
+### Rounding can't be gamed
+
+- `cost_split`: splitting a purchase into pieces never costs less than buying it at once.
+- `seller_paid`: once an offer is sold out, its seller has been paid at least the whole price.
+
+### Private and expired offers
+
+- `private_taker`: an offer with a named taker is taken only by that wallet.
+- `expired_untakeable`: once the clock reaches an offer's expiry, every take of it fails.
+
+### The fee
+
+- `fee_le_cap`: the fee is at most `capBps` basis points of what the seller receives.
+- `feeBox_out`: the fee box pays out only through `sweep`, and all of it goes to the fixed fee wallet.
+
+### Nobody can block a cancel
+
+- `cancel_succeeds_iff`: on any reachable state, a `cancel` of an open offer succeeds exactly when it
+  is signed by the seller and the seller has a token account for the mint.
+  - Anyone can create that account, and only the seller can close it.
+  - Expiry, the taker, takes and donations make no difference.
+  - The `u64` and rent checks inside `cancel` can never fail on a reachable state.
+- `cancel_returns`: the seller gets back the whole vault, which is at least every unsold token, and
+  the offer's lamports.
+- `offer_closed_by`: an open offer closes only through its seller's own `cancel`.
+
+## What the model leaves out
+
+The proofs are about this model. The program is tied to it separately, and only where those proofs
+say so.
+
+- **Token accounts.** A wallet's token account for a mint is one balance, or absent. Token-account
+  rent and transaction fees are left out.
+- **Mints.** `make` refuses mints that could move, hide or freeze tokens in the vault: a freeze
+  authority, a permanent delegate, transfer fees or hooks, and similar Token-2022 extensions. So the
+  model moves tokens exactly as asked. That check lives in the program and is tested, not modelled.
+- **Offer addresses.** An offer lives at a fresh keypair the seller makes. Nobody else can create an
+  account there first, so the vault-grief bug class of
+  [quicknode/solana-program-examples#234](https://github.com/quicknode/solana-program-examples/pull/234)
+  can't arise. The model only needs the address to be unused.
+- **SOL amounts** are unbounded in the model. All the lamports that exist fit easily in a `u64`.
+- **The rent rule.** A wallet ends a transaction with 0 lamports or at least 890,880. The model
+  applies this to every SOL transfer. So a take that would pay a seller with an empty wallet less than
+  that fails. Only that seller's own small fills are affected.
+
+## Known limits
+
+These are by design, not hidden. None of them breaks a stated property.
+
+- **Fees on tiny fills round down to zero.** At 0.5%, a fill paying under 200 lamports pays no fee.
+  Dodging the fee that way costs far more in transaction fees than it saves.
+- **Each buyer pays rounded up, on each fill.** Several small fills can cost a buyer a few lamports
+  more than one big fill (`cost_split`). That is the buyer's choice, and the seller is never paid less
+  than the exact share.
+
+## Building
+
+Install [elan](https://github.com/leanprover/elan), then run:
+
+```bash
+lake build
+lake env lean scripts/CheckAxioms.lean
+```
+
+- `lake build` builds the model, the proofs and the scenarios in
+  [Tests/Scenarios.lean](Tests/Scenarios.lean). A failed `#guard` fails the build.
+- `CheckAxioms.lean` fails if any declaration in `Otc` uses an axiom beyond `propext`,
+  `Classical.choice` and `Quot.sound`. A `sorry` or a `native_decide` would show up there.
+- The project uses core Lean 4.36.0 only, with no Mathlib.
+
+## Credits
+
+The structure of these proofs follows the Lean proofs of the escrow and fundraiser examples in
+[quicknode/solana-program-examples](https://github.com/quicknode/solana-program-examples) (MIT):
+whole-run invariants, per-step totals, and "succeeds exactly when" theorems.

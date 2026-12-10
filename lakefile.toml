@@ -1,0 +1,12 @@
+name = "otc"
+version = "0.1.0"
+defaultTargets = ["Otc", "Tests"]
+
+# The model and its proofs: core Lean only (no Mathlib).
+[[lean_lib]]
+name = "Otc"
+
+# Scenarios replayed on the model; a failed `#guard` fails the build.
+[[lean_lib]]
+name = "Tests"
+globs = ["Tests.+"]

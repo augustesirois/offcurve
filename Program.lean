@@ -43,8 +43,9 @@ namespace Program
 
 /-! ## Settings fixed at deploy
 
-PLACEHOLDERS: `FEE_BOX` and `FEE_WALLET` must be replaced with the real addresses, and `FEE_BPS` with the
-chosen fee, before the program is built for devnet or mainnet. The model's proofs hold for any fee up to
+DEVNET VALUES: `FEE_BOX` (RZ3yF32zuaYMJiCYyTFxzxwG7EztTKc8RyrHBgFuKbt) and `FEE_WALLET`
+(6hy4x7KSJEAEhwTU4dMCfhdGLHnxac4fE56puqevuEXZ) are devnet test addresses, and `FEE_BPS` a placeholder rate. All
+three must be replaced before a mainnet build. The model's proofs hold for any fee up to
 `CAP_BPS`; `fee_le_cap` below checks the constant against it. -/
 
 /-- The fee, in basis points of what the seller receives (0.5%). -/
@@ -54,14 +55,14 @@ abbrev CAP_BPS : UInt64 := 100
 
 theorem fee_le_cap : FEE_BPS.toNat ≤ CAP_BPS.toNat := by decide
 
-abbrev FEE_BOX0 : UInt64 := 0xfbfbfbfbfbfbfbfb
-abbrev FEE_BOX1 : UInt64 := 0xfbfbfbfbfbfbfbfb
-abbrev FEE_BOX2 : UInt64 := 0xfbfbfbfbfbfbfbfb
-abbrev FEE_BOX3 : UInt64 := 0xfbfbfbfbfbfbfbfb
-abbrev FEE_WALLET0 : UInt64 := 0xfefefefefefefefe
-abbrev FEE_WALLET1 : UInt64 := 0xfefefefefefefefe
-abbrev FEE_WALLET2 : UInt64 := 0xfefefefefefefefe
-abbrev FEE_WALLET3 : UInt64 := 0xfefefefefefefefe
+abbrev FEE_BOX0 : UInt64 := 0xa64f1323092e4a06
+abbrev FEE_BOX1 : UInt64 := 0x787d113927768884
+abbrev FEE_BOX2 : UInt64 := 0xf5ada198f46248ec
+abbrev FEE_BOX3 : UInt64 := 0x4ff61c504c1d37a0
+abbrev FEE_WALLET0 : UInt64 := 0x0c2710463b10c954
+abbrev FEE_WALLET1 : UInt64 := 0x63f1da61124cf411
+abbrev FEE_WALLET2 : UInt64 := 0x24c0d39db42ab9a8
+abbrev FEE_WALLET3 : UInt64 := 0x50edc821498533ee
 
 /-- The rent-exempt minimum of an account with no data: what the fee box keeps. -/
 abbrev RENT_MIN : UInt64 := 890880

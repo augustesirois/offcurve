@@ -256,6 +256,24 @@ These theorems rest on stated assumptions, not hidden ones:
 - that the compiled bytes match the Lean code. lean-svm's compiler is not verified, and its open
   issues are listed in its repository.
 
+## Devnet
+
+The program runs on devnet at `FHbMUozk9oghyZxTcdd7F3h2cPnKXekApt11qepzKYjd`. It is still upgradeable there, so
+fixes can go in; it is not frozen. The bytes on chain match `build/otc.so`, sha256
+`3fac855661b4d9eb8b8b6292da47b58ae43f480054f7f9967e442867aa521259`.
+
+- Fee box: `RZ3yF32zuaYMJiCYyTFxzxwG7EztTKc8RyrHBgFuKbt`. Fee wallet: `6hy4x7KSJEAEhwTU4dMCfhdGLHnxac4fE56puqevuEXZ`.
+  Both are devnet test addresses; mainnet will use others.
+- lean-svm writes SBPF v3. Deploy it with Solana CLI 4.x; the 3.x CLI refuses the file.
+- [devnet/run.mjs](devnet/run.mjs) runs the LiteSVM scenarios against the deployed program, with real mints,
+  token accounts and the real clock, then a random run of makes, takes and cancels. Every take is checked to
+  the lamport against the model's price.
+
+```bash
+cd devnet && npm install
+OTC_KEYS=<folder with funder.json, program.json, feebox.json> node run.mjs 100 7
+```
+
 ## Building
 
 Install [elan](https://github.com/leanprover/elan), then run:

@@ -24,8 +24,8 @@ const RENT_MIN: u64 = 890_880;
 const TOKEN: Address = solana_address::address!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const TOKEN22: Address = solana_address::address!("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
 const SYSTEM: Address = solana_address::address!("11111111111111111111111111111111");
-const FEE_BOX: Address = Address::new_from_array([0xfb; 32]);
-const FEE_WALLET: Address = Address::new_from_array([0xfe; 32]);
+const FEE_BOX: Address = solana_address::address!("RZ3yF32zuaYMJiCYyTFxzxwG7EztTKc8RyrHBgFuKbt");
+const FEE_WALLET: Address = solana_address::address!("6hy4x7KSJEAEhwTU4dMCfhdGLHnxac4fE56puqevuEXZ");
 
 // ---------- the model's prices ----------
 

@@ -42,7 +42,7 @@ async function slowFetch(url, init) {
   }
 }
 const conn = new Connection(RPC, { commitment: "confirmed", fetch: slowFetch, disableRetryOnRateLimit: true });
-const RENT_MIN = 890880n; // the program's own constant
+const RENT_MIN = 329600n; // the program's own constant
 
 // ---------- the model's prices ----------
 const cost = (qty, price, amount) => (qty * price + amount - 1n) / amount;

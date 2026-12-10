@@ -24,7 +24,7 @@ to it by separate proofs.
 ## Solana's rent rule
 
 After a transaction, a wallet holds either 0 lamports or at least `rentMin`, the rent-exempt minimum of
-an empty account (890,880 lamports). A transfer that would leave a wallet in between fails. This is why
+an empty account (329,600 lamports: 128 bytes at 2,575 lamports a byte). A transfer that would leave a wallet in between fails. This is why
 fees go to a program-owned fee box and not straight to a wallet: a fee wallet that someone emptied would
 otherwise make every small fee fail, and so every small take.
 -/
@@ -35,7 +35,7 @@ namespace Otc
 def u64Limit : Nat := 2 ^ 64
 
 /-- The rent-exempt minimum of an empty system account, in lamports. -/
-def rentMin : Nat := 890880
+def rentMin : Nat := 329600
 
 /-- Fees are in basis points: `10000` is 100%. -/
 def bpsDenom : Nat := 10000

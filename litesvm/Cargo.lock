@@ -1633,6 +1633,7 @@ dependencies = [
  "solana-instruction 3.5.1",
  "solana-keypair",
  "solana-message",
+ "solana-rent",
  "solana-signer",
  "solana-transaction",
 ]

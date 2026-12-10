@@ -64,8 +64,10 @@ abbrev FEE_WALLET1 : UInt64 := 0x63f1da61124cf411
 abbrev FEE_WALLET2 : UInt64 := 0x24c0d39db42ab9a8
 abbrev FEE_WALLET3 : UInt64 := 0x50edc821498533ee
 
-/-- The rent-exempt minimum of an account with no data: what the fee box keeps. -/
-abbrev RENT_MIN : UInt64 := 890880
+/-- The rent-exempt minimum of an account with no data: what the fee box keeps. Solana charges 2,575 lamports per
+byte today, on devnet and mainnet (the Rent sysvar, read Dec 2026), and counts 128 bytes for an empty account:
+128 × 2,575 = 329,600. -/
+abbrev RENT_MIN : UInt64 := 329600
 
 /-! ## Layout and errors -/
 

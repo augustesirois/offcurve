@@ -20,7 +20,7 @@ use {
 const SOL: u64 = 1_000_000_000;
 const OFFER_LEN: usize = 168;
 const FEE_BPS: u64 = 50;
-const RENT_MIN: u64 = 890_880;
+const RENT_MIN: u64 = 329_600; // 128 bytes at 2,575 lamports a byte, as on devnet and mainnet
 const TOKEN: Address = solana_address::address!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const TOKEN22: Address = solana_address::address!("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
 const SYSTEM: Address = solana_address::address!("11111111111111111111111111111111");
@@ -105,6 +105,11 @@ struct Offer {
 impl Env {
     fn new(so: &str) -> Env {
         let mut svm = LiteSVM::new();
+        // devnet and mainnet rent today: 2,575 lamports a byte (LiteSVM defaults to the old 6,960)
+        let mut rent = svm.get_sysvar::<solana_rent::Rent>();
+        rent.lamports_per_byte = 2_575;
+        svm.set_sysvar(&rent);
+        assert_eq!(rent.minimum_balance(0), RENT_MIN);
         let program = Address::new_unique();
         svm.add_program_from_file(program, so).unwrap();
         let payer = Keypair::new();

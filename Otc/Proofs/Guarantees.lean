@@ -114,7 +114,7 @@ theorem terms_fixed {s s' : State} (h : Step cfg W I s s') {i : Nat} {o o' : Off
     by_cases hij : i = j
     · subst hij; simp at ho'
     · simp only [hij, ite_false] at ho'; rw [ho] at ho'; cases ho'; simp
-  | sweep hf h => obtain ⟨-, rfl⟩ := sweep_ok h; simp only [setFee_offer, setSol_offer] at ho'; rw [ho] at ho'; cases ho'; simp
+  | sweep a hf h => obtain ⟨-, -, rfl⟩ := sweep_ok h; simp only [setFee_offer, setSol_offer] at ho'; rw [ho] at ho'; cases ho'; simp
   | solTransfer src dst a hs hd h =>
     obtain ⟨-, -, -, -, rfl⟩ := solTransfer_ok h; simp only [setSol_offer] at ho'; rw [ho] at ho'; cases ho'; simp
   | tokTransfer src dst m a hs hd h =>
@@ -170,7 +170,7 @@ theorem vault_out {s s' : State} (h : Step cfg W I s s') {i : Nat} {m : Mint}
     by_cases hij : i = j
     · subst hij; subst hsg; exact .inr ⟨p, hp, h'⟩
     · simp only [setOffer_offer, setSol_offer, setTok_offer, hij, ite_false] at hlt; omega
-  | sweep hf h => obtain ⟨-, rfl⟩ := sweep_ok h; simp at hlt
+  | sweep a hf h => obtain ⟨-, -, rfl⟩ := sweep_ok h; simp at hlt
   | solTransfer src dst a hs hd h => obtain ⟨-, -, -, -, rfl⟩ := solTransfer_ok h; simp at hlt
   | tokTransfer src dst m' a hs hd h => obtain ⟨_, _, _, _, _, _, _, rfl⟩ := tokTransfer_ok h; simp at hlt
   | donateTok src j a hs h =>
@@ -192,12 +192,12 @@ theorem vault_out {s s' : State} (h : Step cfg W I s s') {i : Nat} {m : Mint}
 
 /-- The program pays SOL to a wallet in exactly three ways: a `take` pays an offer's seller for the
 tokens the buyer received (`take_pays`), a `cancel` gives a seller back their offer's rent, and a
-`sweep` pays the fee box to the fixed fee wallet. Otherwise a wallet gains SOL only by a transfer some
+`sweep` pays from the fee box to the fixed fee wallet. Otherwise a wallet gains SOL only by a transfer some
 other wallet signed. -/
 theorem sol_in {s s' : State} (h : Step cfg W I s s') {w : Wallet} (hlt : s.sol w < s'.sol w) :
     (∃ buyer i mint qty maxPay o, s.offer i = some o ∧ o.seller = w ∧ take cfg s buyer i mint qty maxPay = .ok s') ∨
       (∃ i o, s.offer i = some o ∧ o.seller = w ∧ cancel s w i = .ok s') ∨
-      (w = cfg.feeWallet ∧ sweep cfg s = .ok s') ∨
+      (w = cfg.feeWallet ∧ ∃ a, sweep cfg s a = .ok s') ∨
       (∃ src a, src ≠ w ∧ solTransfer s src w a = .ok s') := by
   cases h with
   | make seller j mint amount price rent expiry taker hw hj h =>
@@ -217,12 +217,12 @@ theorem sol_in {s s' : State} (h : Step cfg W I s s') {w : Wallet} (hlt : s.sol 
     by_cases hw : w = p.seller
     · subst hw; subst hsg; exact .inr (.inl ⟨j, p, hp, rfl, h'⟩)
     · simp only [hw, ite_false] at hlt; omega
-  | sweep hf h =>
+  | sweep a hf h =>
     have h' := h
-    obtain ⟨-, rfl⟩ := sweep_ok h
+    obtain ⟨-, -, rfl⟩ := sweep_ok h
     simp only [setFee_sol, setSol_sol] at hlt
     by_cases hw : w = cfg.feeWallet
-    · exact .inr (.inr (.inl ⟨hw, h'⟩))
+    · exact .inr (.inr (.inl ⟨hw, a, h'⟩))
     · simp only [hw, ite_false] at hlt; omega
   | solTransfer src dst a hs hd h =>
     have h' := h
@@ -243,14 +243,17 @@ theorem sol_in {s s' : State} (h : Step cfg W I s s') {w : Wallet} (hlt : s.sol 
   | closeTok w' m h => obtain ⟨-, rfl⟩ := closeTok_ok h; simp at hlt
   | tick t h => obtain ⟨-, rfl⟩ := tick_ok h; simp at hlt
 
-/-- The fee box only ever pays out through `sweep`, and a sweep pays all of it to the fixed fee wallet. -/
+/-- The fee box only ever pays out through `sweep`, and every lamport a sweep takes out of it goes to the fixed
+fee wallet. -/
 theorem feeBox_out {s s' : State} (h : Step cfg W I s s') (hlt : s'.feeBox < s.feeBox) :
-    sweep cfg s = .ok s' ∧ s'.sol cfg.feeWallet = s.sol cfg.feeWallet + s.feeBox := by
+    (∃ a, sweep cfg s a = .ok s') ∧ s'.sol cfg.feeWallet = s.sol cfg.feeWallet + (s.feeBox - s'.feeBox) := by
   cases h with
-  | sweep hf h =>
+  | sweep a hf h =>
     have h' := h
-    obtain ⟨-, rfl⟩ := sweep_ok h
-    exact ⟨h', by simp⟩
+    obtain ⟨ha, -, rfl⟩ := sweep_ok h
+    refine ⟨⟨a, h'⟩, ?_⟩
+    simp only [setFee_sol, setSol_sol, setFee_feeBox, setSol_feeBox, ite_true]
+    omega
   | make seller j mint amount price rent expiry taker hw hj h =>
     obtain ⟨b, -, -, -, -, -, -, -, -, -, -, rfl⟩ := make_ok h; simp at hlt <;> omega
   | take buyer j mint qty maxPay hw h =>
@@ -301,7 +304,7 @@ theorem offer_closed_by {s s' : State} (h : Step cfg W I s s') {i : Nat} {o : Of
     split at hc
     · cases hc
     · rw [ho] at hc; cases hc
-  | sweep hf h => obtain ⟨-, rfl⟩ := sweep_ok h; simp only [setFee_offer, setSol_offer] at hc; rw [ho] at hc; cases hc
+  | sweep a hf h => obtain ⟨-, -, rfl⟩ := sweep_ok h; simp only [setFee_offer, setSol_offer] at hc; rw [ho] at hc; cases hc
   | solTransfer src dst a hs hd h =>
     obtain ⟨-, -, -, -, rfl⟩ := solTransfer_ok h; simp only [setSol_offer] at hc; rw [ho] at hc; cases hc
   | tokTransfer src dst m a hs hd h =>

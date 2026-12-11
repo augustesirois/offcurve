@@ -89,13 +89,14 @@ theorem cancel_ok {s s' : State} {signer : Wallet} {i : Nat} (h : cancel s signe
   cases h
   exact ⟨o, b, rfl, (by first | exact h1 | exact Decidable.of_not_not h1), hb, h2, h3, rfl⟩
 
-theorem sweep_ok {cfg : Config} {s s' : State} (h : sweep cfg s = .ok s') :
-    rentOk (s.sol cfg.feeWallet + s.feeBox) = true ∧
-      s' = setFee (setSol s cfg.feeWallet (s.sol cfg.feeWallet + s.feeBox)) 0 := by
+theorem sweep_ok {cfg : Config} {s s' : State} {a : Nat} (h : sweep cfg s a = .ok s') :
+    a ≤ s.feeBox ∧ rentOk (s.sol cfg.feeWallet + a) = true ∧
+      s' = setFee (setSol s cfg.feeWallet (s.sol cfg.feeWallet + a)) (s.feeBox - a) := by
   rw [sweep] at h
+  peel h as h0
   peel h as h1
   cases h
-  exact ⟨h1, rfl⟩
+  exact ⟨h0, h1, rfl⟩
 
 theorem solTransfer_ok {s s' : State} {src dst : Wallet} {a : Nat} (h : solTransfer s src dst a = .ok s') :
     src ≠ dst ∧ a ≤ s.sol src ∧ rentOk (s.sol src - a) = true ∧ rentOk (s.sol dst + a) = true ∧

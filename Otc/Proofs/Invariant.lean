@@ -135,8 +135,8 @@ theorem step_tok {s s' : State} (hinv : Inv W I s) (h : Step cfg W I s s') (m : 
     · subst hm; simp only [ite_true] at e1 e3; omega
     · have : ¬ m = o.mint := fun e => hm e.symm
       simp only [hm, this, ite_false] at e1 e3; omega
-  | sweep hf h =>
-    obtain ⟨-, rfl⟩ := sweep_ok h
+  | sweep a hf h =>
+    obtain ⟨-, -, rfl⟩ := sweep_ok h
     rw [tokTotal_feeBox, tokTotal_setSol]
   | solTransfer src dst a hs hd h =>
     obtain ⟨-, -, -, -, rfl⟩ := solTransfer_ok h
@@ -224,10 +224,10 @@ theorem step_sol {s s' : State} (hinv : Inv W I s) (h : Step cfg W I s s') :
     simp only [setSol_offer, setTok_offer, setTok_sol, ho, rentOf_none, rentOf_some, hi, hoi.seller_lt,
       ite_true] at e1 e2
     omega
-  | sweep hf h =>
-    obtain ⟨-, rfl⟩ := sweep_ok h
-    have e0 := solTotal_feeBox W I (setSol s cfg.feeWallet (s.sol cfg.feeWallet + s.feeBox)) 0
-    have e1 := solTotal_setSol W I s cfg.feeWallet (s.sol cfg.feeWallet + s.feeBox)
+  | sweep a hf h =>
+    obtain ⟨ha, -, rfl⟩ := sweep_ok h
+    have e0 := solTotal_feeBox W I (setSol s cfg.feeWallet (s.sol cfg.feeWallet + a)) (s.feeBox - a)
+    have e1 := solTotal_setSol W I s cfg.feeWallet (s.sol cfg.feeWallet + a)
     simp only [setSol_feeBox, hf, ite_true] at e0 e1
     omega
   | solTransfer src dst a hs hd h =>
@@ -320,8 +320,8 @@ theorem step_inv_aux {s s' : State} (hinv : Inv W I s) (h : Step cfg W I s s')
       split
       · exact hr
       · exact hinv.rent w
-  | sweep hf h =>
-    obtain ⟨hr, rfl⟩ := sweep_ok h
+  | sweep a hf h =>
+    obtain ⟨-, hr, rfl⟩ := sweep_ok h
     refine ⟨fun i o ho => hinv.offers i o ho, ?_, hsup⟩
     intro w; simp only [setFee_sol, setSol_sol]
     split

@@ -268,9 +268,11 @@ impl Env {
         self.send("cancel", vec![2], accounts, &[signer])
     }
 
-    fn sweep_to(&mut self, wallet: Address) -> Result<u64, String> {
+    fn sweep_to(&mut self, wallet: Address, amount: u64) -> Result<u64, String> {
         let accounts = vec![AccountMeta::new(FEE_BOX, false), AccountMeta::new(wallet, false)];
-        self.send("sweep", vec![3], accounts, &[])
+        let mut data = vec![3u8, 0, 0, 0, 0, 0, 0, 0];
+        data.extend_from_slice(&amount.to_le_bytes());
+        self.send("sweep", data, accounts, &[])
     }
 }
 
@@ -436,11 +438,26 @@ fn scenarios(so: &str, t22: bool, rep: &mut Report) {
 
     // sweep
     let fb = env.lamports(&FEE_BOX);
-    let r = env.sweep_to(thief.pubkey());
+    let fw = env.lamports(&FEE_WALLET);
+    let out = fb - RENT_MIN;
+    let r = env.sweep_to(thief.pubkey(), out);
     rep.check(&c("sweep to another wallet refused"), err_is(&r, 2));
-    let r = env.sweep_to(FEE_WALLET);
-    rep.check(&c("sweep pays the fee wallet"), r.is_ok() && env.lamports(&FEE_WALLET) == fb - RENT_MIN);
-    rep.check(&c("fee box keeps its rent"), env.lamports(&FEE_BOX) == RENT_MIN);
+    let r = env.sweep_to(FEE_WALLET, fb);
+    rep.check(&c("sweep of the whole fee box refused"), err_is(&r, 7));
+    let r = env.sweep_to(FEE_WALLET, out + 1);
+    rep.check(&c("sweep leaving the fee box below its rent refused (Solana's rent rule)"),
+        r.is_err() && env.lamports(&FEE_BOX) == fb && env.lamports(&FEE_WALLET) == fw);
+    let small = RENT_MIN / 2;
+    if fw == 0 {
+        let r = env.sweep_to(FEE_WALLET, small);
+        rep.check(&c("a sweep leaving the empty fee wallet below its rent refused"), r.is_err());
+    }
+    let r = env.sweep_to(FEE_WALLET, out - small);
+    rep.check(&c("a partial sweep pays the fee wallet exactly"),
+        r.is_ok() && env.lamports(&FEE_WALLET) == fw + out - small && env.lamports(&FEE_BOX) == RENT_MIN + small);
+    let r = env.sweep_to(FEE_WALLET, small);
+    rep.check(&c("the rest of the fee box above its rent can be swept"),
+        r.is_ok() && env.lamports(&FEE_WALLET) == fw + out && env.lamports(&FEE_BOX) == RENT_MIN);
 }
 
 // ---------- mints the desk refuses ----------
@@ -677,7 +694,8 @@ fn main() {
         let (o, _) = env.make(&s, mint, st, 1000, SOL, Some(5000), None);
         let _ = env.take(&b, &o, bt, 500, SOL);
         let _ = env.cancel_by(&s, &o, st);
-        let _ = env.sweep_to(FEE_WALLET);
+        let out = env.lamports(&FEE_BOX).saturating_sub(RENT_MIN);
+        let _ = env.sweep_to(FEE_WALLET, out);
         cu = env.cu.clone();
     }
     for seed in [1u64, 7, 42, 2026] {

@@ -215,10 +215,14 @@ def cancel (s : State) (signer : Wallet) (i : Nat) : Except Failure State :=
   .ok (setOffer (setSol (setTok s o.seller o.mint (some (b + o.vault))) o.seller (s.sol o.seller + o.rent))
     i none)
 
-/-- `sweep()`, by anyone: the fee box's lamports above its rent go to the fixed fee wallet. -/
-def sweep (cfg : Config) (s : State) : Except Failure State :=
-  if ¬ rentOk (s.sol cfg.feeWallet + s.feeBox) then .error .rent else
-  .ok (setFee (setSol s cfg.feeWallet (s.sol cfg.feeWallet + s.feeBox)) 0)
+/-- `sweep(a)`, by anyone: `a` lamports of the fee box go to the fixed fee wallet. The caller picks `a`. The
+program itself only refuses to empty the fee box; it is Solana's rent rule that refuses a sweep leaving the fee
+box below its rent, which here is `a ≤ feeBox` (`feeBox` counts only the lamports above the rent). So the
+program never needs to know what rent is, and a change in rent can never block a sweep. -/
+def sweep (cfg : Config) (s : State) (a : Nat) : Except Failure State :=
+  if ¬ a ≤ s.feeBox then .error .rent else
+  if ¬ rentOk (s.sol cfg.feeWallet + a) then .error .rent else
+  .ok (setFee (setSol s cfg.feeWallet (s.sol cfg.feeWallet + a)) (s.feeBox - a))
 
 /-! ## What anyone can do without the program -/
 
@@ -294,7 +298,7 @@ inductive Step (cfg : Config) (W I : Nat) : State → State → Prop
   | take {s s'} (buyer i mint qty maxPay) (hw : buyer < W)
       (h : take cfg s buyer i mint qty maxPay = .ok s') : Step cfg W I s s'
   | cancel {s s'} (signer i) (h : cancel s signer i = .ok s') : Step cfg W I s s'
-  | sweep {s s'} (hf : cfg.feeWallet < W) (h : sweep cfg s = .ok s') : Step cfg W I s s'
+  | sweep {s s'} (a) (hf : cfg.feeWallet < W) (h : sweep cfg s a = .ok s') : Step cfg W I s s'
   | solTransfer {s s'} (src dst a) (hs : src < W) (hd : dst < W)
       (h : solTransfer s src dst a = .ok s') : Step cfg W I s s'
   | tokTransfer {s s'} (src dst m a) (hs : src < W) (hd : dst < W)

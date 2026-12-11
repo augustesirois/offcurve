@@ -24,7 +24,7 @@ against the model, not proven.
 | `make` | seller | Moves `amount` tokens into the offer's vault. Sets the price of all of them in lamports, an optional expiry and an optional named taker. |
 | `take` | buyer | Pays the seller `⌈qty × price / amount⌉` lamports plus the fee, and receives `qty` tokens from the vault. The buyer names the mint and the most they will pay. |
 | `cancel` | seller | Sends the whole vault back to the seller, closes the offer and returns its rent. Allowed at any time: expired or not, sold out or not. |
-| `sweep` | anyone | Sends the fee box's lamports to the fee wallet fixed in the program. |
+| `sweep` | anyone | Sends the amount the caller picks from the fee box to the fee wallet fixed in the program. It never empties the fee box, and Solana's rent rule refuses a sweep that would leave less than the box's rent. |
 
 - **Fee:** a fixed rate in basis points, at most `capBps` (1%), set once at deploy. Fees go to a
   program-owned fee box. A plain wallet would let whoever empties it block small trades, because of
@@ -96,7 +96,8 @@ Then it takes any steps, by anyone, in any order. A step is a successful `make`,
 ### The fee
 
 - `fee_le_cap`: the fee is at most `capBps` basis points of what the seller receives.
-- `feeBox_out`: the fee box pays out only through `sweep`, and all of it goes to the fixed fee wallet.
+- `feeBox_out`: the fee box pays out only through `sweep`, and every lamport that leaves it goes to the fixed
+  fee wallet.
 
 ### Nobody can block a cancel
 
@@ -151,8 +152,12 @@ These are by design, not hidden. None of them breaks a stated property.
   - `make` proves that address can sign for the vault, with a signed transfer of 0 tokens from the
     vault to itself.
   - So a wrong bump can't lock tokens in, and `cancel` can always sign.
-- **Fee box.** A program-owned account at a fixed address. Only `sweep` empties it, and only to the
-  fixed fee wallet.
+- **Fee box.** A program-owned account at a fixed address. Only `sweep` takes lamports out, and only to
+  the fixed fee wallet.
+  - The caller picks the amount. The program only refuses to empty the box; Solana's rent rule refuses a
+    sweep that would leave it below its rent.
+  - So the program holds no rent number, and a future change in Solana's rent can't block a sweep after
+    the program is frozen.
 - No account may appear twice in an instruction. So the buyer can't be the seller, and the vault can't
   be anyone's own token account.
 
@@ -219,9 +224,9 @@ Rust is needed for the tests.
 - `feeOf_agrees`: the program's fee is the model's fee at the deployed rate, which is within the cap.
 - `takerOk_agrees`, `liveOk_agrees`: the private-taker and expiry checks are the model's. An offer can't
   be taken at its expiry second or after.
-- `sweep_ok`, `sweep_moves`: the whole `sweep` instruction. Whatever accounts are passed, it either
-  changes nothing, or moves the fee box's balance above its rent to the fixed fee wallet and changes
-  nothing else.
+- `sweep_ok`, `sweep_moves`: the whole `sweep` instruction. Whatever accounts are passed, it moves
+  exactly the amount asked for (instruction bytes 8..16) to the fixed fee wallet, and leaves the fee box
+  at least 1 lamport. Nothing else changes.
 
 [Link/Take.lean](Link/Take.lean) and [Link/Cancel.lean](Link/Cancel.lean) cover `take` and `cancel`
 as whole instructions, byte by byte through lean-svm's semantics:
@@ -260,13 +265,14 @@ These theorems rest on stated assumptions, not hidden ones:
 
 The program runs on devnet at `FHbMUozk9oghyZxTcdd7F3h2cPnKXekApt11qepzKYjd`. It is still upgradeable there, so
 fixes can go in; it is not frozen. The bytes on chain match `build/otc.so`, sha256
-`1655056759f0896c5220731d399dedde953aeef31cdd6b6de221f64970199eb7`.
+`f69382dc96863187ac13ff0caf9832a082ae7641cb29be1960c1043535a30f07`.
 
 - Fee box: `RZ3yF32zuaYMJiCYyTFxzxwG7EztTKc8RyrHBgFuKbt`. Fee wallet: `6hy4x7KSJEAEhwTU4dMCfhdGLHnxac4fE56puqevuEXZ`.
   Both are devnet test addresses; mainnet will use others.
-- The fee box keeps 329,600 lamports, an empty account's rent today (128 bytes at 2,575 lamports a byte);
-  `sweep` pays out the rest. The fee wallet must already hold at least that much, or a small sweep fails
-  under Solana's rent rule (the model has the same rule).
+- An empty account's rent is 329,600 lamports today (128 bytes at 2,575 lamports a byte). So a sweep can
+  take everything in the fee box above that. A client reads the rent with `getMinimumBalanceForRentExemption(0)`.
+- The fee wallet must already hold at least the rent, or a small sweep fails under Solana's rent rule.
+  The model has the same rule.
 - lean-svm writes SBPF v3. Deploy it with Solana CLI 4.x; the 3.x CLI refuses the file.
 - [devnet/run.mjs](devnet/run.mjs) runs the LiteSVM scenarios against the deployed program, with real mints,
   token accounts and the real clock, then a random run of makes, takes and cancels. Every take is checked to

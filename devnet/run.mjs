@@ -185,8 +185,9 @@ const cancel = (signer, o, sellerTok, opts) => send([new TransactionInstruction(
     { pubkey: o.mint.prog, isSigner: false, isWritable: false },
   ] })], [signer], opts);
 
-const sweep = (payer, to = FEE_WALLET) => send([new TransactionInstruction({ programId: PROGRAM,
-  data: Buffer.from([3]), keys: [
+const sweepData = (amount) => { const d = Buffer.alloc(16); d[0] = 3; d.writeBigUInt64LE(amount, 8); return d; };
+const sweep = (payer, amount, to = FEE_WALLET) => send([new TransactionInstruction({ programId: PROGRAM,
+  data: sweepData(amount), keys: [
     { pubkey: FEE_BOX, isSigner: false, isWritable: true },
     { pubkey: to, isSigner: false, isWritable: true },
   ] })], [payer]);
@@ -358,12 +359,17 @@ const onlyRandom = process.env.ONLY_RANDOM === "1";
 if (!onlyRandom) {
 await scenarios(false);
 await scenarios(true);
-// anyone may sweep; only the fixed wallet gets paid, the fee box keeps its rent
+// anyone may sweep the amount they choose; only the fixed wallet gets paid; Solana's rent rule keeps the
+// fee box's rent in it (the program never empties it)
 const someone = await wallet(0.01);
-refused("sweep to another wallet", await sweep(someone, someone.publicKey));
 const fb = await lamports(FEE_BOX), fw = await lamports(FEE_WALLET);
 const out = fb > RENT_MIN ? fb - RENT_MIN : 0n;
-const s = await sweep(someone);
+refused("sweep to another wallet", await sweep(someone, out, someone.publicKey), 2);
+refused("sweep of the whole fee box", await sweep(someone, fb), 7);
+refused("sweep leaving the fee box below its rent", await sweep(someone, out + 1n));
+check("refused sweeps moved nothing",
+  (await lamports(FEE_BOX)) === fb && (await lamports(FEE_WALLET)) === fw);
+const s = await sweep(someone, out);
 check(`sweep pays ${out} lamports to the fee wallet and the fee box keeps ${fb - out}`,
   s.ok && (await lamports(FEE_WALLET)) - fw === out && (await lamports(FEE_BOX)) === fb - out);
 }

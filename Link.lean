@@ -126,21 +126,22 @@ open LeanSVM Kit
 /-! ## `sweep`, the whole instruction
 
 Fees leave the fee box only through `sweep`. Proven here about the program itself, not the model: whatever the
-accounts passed, `sweep` either changes nothing or moves the fee box's balance above its rent, and only to the
-fixed fee wallet. -/
+accounts passed, `sweep` moves the amount the caller asked for, and only to the fixed fee wallet, and it never
+empties the fee box. (Keeping the fee box above its rent is Solana's own rent rule, which the program does not
+need to know.) -/
 
 /-- If `sweep` succeeds, the first account is the fee box (its fixed address, owned by this program), the second
-is the fixed fee wallet, and either nothing changed or the fee box's balance above its rent moved to the fee
-wallet and nothing else. -/
-theorem sweep_ok {a0 progId : Ptr} {s s' : SvmState} {u : Unit} (h : Program.sweep a0 progId s = .ok u s') :
+is the fixed fee wallet, the amount asked for (the instruction's bytes 8..16) is below the fee box's balance, and
+exactly that amount moved from the fee box to the fee wallet. -/
+theorem sweep_ok {a0 progId ix : Ptr} {s s' : SvmState} {u : Unit} (h : Program.sweep a0 progId ix s = .ok u s') :
     ∃ w : AccountView,
       key s (AccountView.keyPtr a0) = (Program.FEE_BOX0, Program.FEE_BOX1, Program.FEE_BOX2, Program.FEE_BOX3) ∧
       key s (AccountView.ownerPtr a0) = key s progId ∧
       key s (AccountView.keyPtr w) = (Program.FEE_WALLET0, Program.FEE_WALLET1, Program.FEE_WALLET2, Program.FEE_WALLET3) ∧
-      (s' = s ∨ (Program.RENT_MIN < bal s a0 ∧ moveLamports a0 w (bal s a0 - Program.RENT_MIN) s = .ok () s')) := by
+      s.readU64 (ix + 8) < bal s a0 ∧ moveLamports a0 w (s.readU64 (ix + 8)) s = .ok () s' := by
   unfold Program.sweep Program.next at h
   obtain ⟨w, hw⟩ := nextCursor_eq a0 s
-  simp only [bind_apply, hw, rawLoadU8_apply, rawLoadU64_apply, pure_apply, require_apply, keyIs_eq, pubkeyEq_eq,
+  simp only [bind_apply, hw, rawLoadU8_apply, rawLoadU64_apply, loadU64, pure_apply, require_apply, keyIs_eq, pubkeyEq_eq,
     AccountView.requireNonDup, AccountView.dataLen, AccountView.isWritable, AccountView.lamports] at h
   refine ⟨w, ?_⟩
   by_cases c1 : (s.readU8 w == ABI.nonDupMarker) = true
@@ -162,34 +163,26 @@ theorem sweep_ok {a0 progId : Ptr} {s s' : SvmState} {u : Unit} (h : Program.swe
       (Program.FEE_WALLET0, Program.FEE_WALLET1, Program.FEE_WALLET2, Program.FEE_WALLET3)
   case neg => simp [c6] at h
   simp only [c6, decide_true, ite_true] at h
-  refine ⟨c2, c3, c6, ?_⟩
-  by_cases c7 : s.readU64 (a0 + ABI.accLamportsOffset) > Program.RENT_MIN
-  · simp only [c7, ite_true] at h
-    exact Or.inr ⟨c7, h⟩
-  · simp only [c7, ite_false, pure_apply, SvmStep.ok.injEq] at h
-    exact Or.inl h.2.symm
+  by_cases c7 : s.readU64 (ix + 8) < s.readU64 (a0 + ABI.accLamportsOffset)
+  case neg => simp [c7] at h
+  simp only [c7, decide_true, ite_true] at h
+  exact ⟨c2, c3, c6, c7, h⟩
 
-/-- The same, as balances: when `sweep` moves lamports, the fee box keeps exactly its rent, the fee wallet gains
-the rest, and no other byte of memory changes. (`hap`: the two balances are different 8-byte fields, true of any
-two accounts the runtime passes, since `sweep` refuses a repeated account.) -/
-theorem sweep_moves {a0 progId : Ptr} {s s' : SvmState} {u : Unit} (h : Program.sweep a0 progId s = .ok u s') :
+/-- The same, as balances: the fee wallet gains exactly the amount asked for, the fee box loses it and keeps at
+least 1 lamport, and no other byte of memory changes. (`hap`: the two balances are different 8-byte fields, true
+of any two accounts the runtime passes, since `sweep` refuses a repeated account.) -/
+theorem sweep_moves {a0 progId ix : Ptr} {s s' : SvmState} {u : Unit} (h : Program.sweep a0 progId ix s = .ok u s') :
     ∃ w : AccountView,
       key s (AccountView.keyPtr w) = (Program.FEE_WALLET0, Program.FEE_WALLET1, Program.FEE_WALLET2, Program.FEE_WALLET3) ∧
-      (s' = s ∨
-        (Apart (a0 + ABI.accLamportsOffset) (w + ABI.accLamportsOffset) →
-          (bal s' a0).toNat = Program.RENT_MIN.toNat ∧
-          (bal s' w).toNat = (bal s w).toNat + ((bal s a0).toNat - Program.RENT_MIN.toNat) ∧
-          ∀ x, Outside x (a0 + ABI.accLamportsOffset) → Outside x (w + ABI.accLamportsOffset) →
-            s'.mem x = s.mem x)) := by
-  obtain ⟨w, -, -, hk, hs⟩ := sweep_ok h
-  refine ⟨w, hk, ?_⟩
-  rcases hs with hs | ⟨hlt, hm⟩
-  · exact Or.inl hs
-  · refine Or.inr fun hap => ?_
-    obtain ⟨h1, -, h2, -, h3, -⟩ := moveLamports_ok hap hm
-    have hle : Program.RENT_MIN ≤ bal s a0 := UInt64.le_of_lt hlt
-    rw [UInt64.toNat_sub_of_le _ _ hle] at h1 h2
-    have := UInt64.le_iff_toNat_le.mp hle
-    refine ⟨by omega, h2, h3⟩
+      (Apart (a0 + ABI.accLamportsOffset) (w + ABI.accLamportsOffset) →
+        (bal s' a0).toNat = (bal s a0).toNat - (s.readU64 (ix + 8)).toNat ∧ 0 < (bal s' a0).toNat ∧
+        (bal s' w).toNat = (bal s w).toNat + (s.readU64 (ix + 8)).toNat ∧
+        ∀ x, Outside x (a0 + ABI.accLamportsOffset) → Outside x (w + ABI.accLamportsOffset) →
+          s'.mem x = s.mem x) := by
+  obtain ⟨w, -, -, hk, hlt, hm⟩ := sweep_ok h
+  refine ⟨w, hk, fun hap => ?_⟩
+  obtain ⟨h1, -, h2, -, h3, -⟩ := moveLamports_ok hap hm
+  have := UInt64.lt_iff_toNat_lt.mp hlt
+  exact ⟨h1, by omega, h2, h3⟩
 
 end Link

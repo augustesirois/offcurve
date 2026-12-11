@@ -64,11 +64,6 @@ abbrev FEE_WALLET1 : UInt64 := 0x63f1da61124cf411
 abbrev FEE_WALLET2 : UInt64 := 0x24c0d39db42ab9a8
 abbrev FEE_WALLET3 : UInt64 := 0x50edc821498533ee
 
-/-- The rent-exempt minimum of an account with no data: what the fee box keeps. Solana charges 2,575 lamports per
-byte today, on devnet and mainnet (the Rent sysvar, read Dec 2026), and counts 128 bytes for an empty account:
-128 × 2,575 = 329,600. -/
-abbrev RENT_MIN : UInt64 := 329600
-
 /-! ## Layout and errors -/
 
 abbrev oStatus : UInt64 := 0
@@ -394,8 +389,10 @@ out of the vault, then the offer's count of sold tokens. -/
   let tokProg ← next sellerTok
   cancelWith seller offer auth mint vault sellerTok tokProg progId
 
-/-- `sweep`: everything in the fee box above its rent goes to the fee wallet. Anyone may call it. -/
-@[noinline] def sweep (a0 : AccountView) (progId : Ptr) : SolanaM Unit := do
+/-- `sweep(amount)`: `amount` lamports go from the fee box to the fee wallet. Anyone may call it. The program
+never empties the fee box; Solana's rent rule refuses a sweep that would leave it below its rent. So the program
+needs no rent constant, and no change in Solana's rent can ever block a sweep. -/
+@[noinline] def sweep (a0 : AccountView) (progId ix : Ptr) : SolanaM Unit := do
   let feeBox := a0
   let feeWallet ← next feeBox
   SolanaM.require (← keyIs (AccountView.keyPtr feeBox) FEE_BOX0 FEE_BOX1 FEE_BOX2 FEE_BOX3) errFeeBox
@@ -404,9 +401,10 @@ out of the vault, then the offer's count of sold tokens. -/
   SolanaM.require (← AccountView.isWritable feeBox) Err.invalidAccountData
   SolanaM.require (← keyIs (AccountView.keyPtr feeWallet) FEE_WALLET0 FEE_WALLET1 FEE_WALLET2 FEE_WALLET3)
     errWrongAccount
+  let amount ← loadU64 ix 8
   let bal ← AccountView.lamports feeBox
-  if bal > RENT_MIN then
-    moveLamports feeBox feeWallet (bal - RENT_MIN)
+  SolanaM.require (amount < bal) errTooMuch
+  moveLamports feeBox feeWallet amount
 
 def entrypoint (input : Ptr) : SolanaM Unit := do
   let (n, a0, ix, progId) ← Input.parseIxOnly input
@@ -423,8 +421,8 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
     SolanaM.require (n == 7 && ix.len == 1) Err.notEnoughAccountKeys
     cancel a0 progId
   else if op == 3 then
-    SolanaM.require (n == 2 && ix.len == 1) Err.notEnoughAccountKeys
-    sweep a0 progId
+    SolanaM.require (n == 2 && ix.len == 16) Err.notEnoughAccountKeys
+    sweep a0 progId ix.ptr
   else
     SolanaM.fail Err.invalidInstructionData
 

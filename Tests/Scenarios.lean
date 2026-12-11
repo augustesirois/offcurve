@@ -99,10 +99,16 @@ Taking all 1,000,000 tokens costs 2 SOL plus a 0.01 SOL fee. -/
 
 /-! ## The fee box pays only the fee wallet -/
 
-def f1 := get (sweep cfg s2)
+def f1 := get (sweep cfg s2 s2.feeBox)
 
 -- 0.0025 SOL is above the rent minimum, so the empty fee wallet can receive it.
 #guard f1.sol 9 == 2500000
 #guard f1.feeBox == 0
+
+-- A sweep can take part of the fee box, but never more than it holds above its rent.
+#guard (get (sweep cfg s2 1000000)).feeBox == 1500000
+#guard err? .rent (sweep cfg s2 (s2.feeBox + 1))
+-- An empty fee wallet can't receive less than the rent minimum.
+#guard err? .rent (sweep cfg s2 1000)
 
 end Otc.Tests

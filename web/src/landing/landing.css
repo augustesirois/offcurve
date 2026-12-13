@@ -95,7 +95,12 @@ main, .foot { position: relative; z-index: 2; }
 }
 .nav__offers { color: var(--blue); }
 .dot { width: 7px; height: 7px; background: var(--mint); box-shadow: 0 0 0 1.5px var(--ink); animation: blink 1.4s steps(1) infinite; }
-.nav__right { justify-self: end; display: flex; align-items: center; gap: 14px; }
+.nav__right { justify-self: end; display: flex; align-items: center; gap: 8px; }
+.nav__right .barcode { margin-right: 10px; }
+.nav__right .btn { flex-shrink: 0; white-space: nowrap; }
+.nav__right .btn--ghost { background: var(--paper); }
+.btn--icon { width: 40px; padding: 0; justify-content: center; }
+.btn--icon svg { width: 16px; height: 16px; display: block; }
 .barcode { display: grid; grid-template-columns: repeat(12, 5px); grid-template-rows: repeat(3, 5px); gap: 1px; }
 .barcode i { background: var(--ink); }
 .barcode i.off { background: transparent; }
@@ -338,6 +343,8 @@ main, .foot { position: relative; z-index: 2; }
 @media (max-width: 900px) {
   .nav { grid-template-columns: 1fr auto; }
   .nav__status, .barcode, .nav__tag { display: none; }
+  .nav__right { gap: 6px; }
+  .nav__right .btn--sm:not(.btn--icon) { padding: 0 12px; gap: 8px; }
   /* on narrow screens the corners sit on top of the text; they are decoration, so they go */
   .hud__tl, .hud__bl, .hud__br { display: none; }
   .hero { padding-top: 92px; }
@@ -362,4 +369,9 @@ main, .foot { position: relative; z-index: 2; }
 
 @media (prefers-reduced-motion: reduce) {
   .dot, .blink, .term__caret { animation: none; }
+}
+
+/* the smallest phones: the mark alone, so the GitHub, X and desk buttons fit */
+@media (max-width: 380px) {
+  .nav__logo .mono { display: none; }
 }

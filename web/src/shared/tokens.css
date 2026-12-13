@@ -103,7 +103,7 @@ button { font: inherit; color: inherit; }
   background: var(--hover);
   transform: scaleX(0);
   transform-origin: left;
-  transition: transform 0.36s steps(7);
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .btn:hover::before,
 .btn:focus-visible::before { transform: scaleX(1); }
@@ -112,7 +112,7 @@ button { font: inherit; color: inherit; }
   display: inline-block;
   width: 12px;
   height: 12px;
-  transition: transform 0.3s steps(3);
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .btn:hover .btn__arrow { transform: translate(3px, -3px); }
 .btn--ghost {

@@ -92,6 +92,16 @@ function tokenPic(mint: PublicKey): string {
   return url
 }
 
+// ───────── motion ─────────
+// Things glide in smoothly. The pixel feel comes from a quick flicker as they appear,
+// not from moving in jumps: a stepped move looks like a slow computer.
+const flicker = (p: number) => (p < 0.25 ? 0 : p < 0.5 ? 1 : p < 0.75 ? 0.35 : 1)
+function enter(targets: Element[], y = 14, stagger = 0.05) {
+  if (reduced || !targets.length) return
+  gsap.fromTo(targets, { y }, { y: 0, duration: 0.8, ease: 'expo.out', stagger, overwrite: 'auto' })
+  gsap.fromTo(targets, { opacity: 0 }, { opacity: 1, duration: 0.24, ease: flicker, stagger, overwrite: 'auto' })
+}
+
 // ───────── toast & burst ─────────
 const toastEl = $('[data-toast]')
 const toastText = $('[data-toast-text]')
@@ -102,11 +112,11 @@ function toast(html: string, kind: 'busy' | 'ok' | 'err' = 'busy', ms = 0) {
   toastEl.classList.toggle('is-err', kind === 'err')
   toastEl.classList.toggle('is-ok', kind === 'ok')
   toastText.innerHTML = html
-  gsap.fromTo(toastEl, { y: 16, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, ease: 'steps(4)', overwrite: true })
+  gsap.fromTo(toastEl, { y: 16, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: 'expo.out', overwrite: true })
   if (ms) toastTimer = window.setTimeout(hideToast, ms)
 }
 function hideToast() {
-  gsap.to(toastEl, { y: 16, opacity: 0, duration: 0.25, ease: 'steps(3)', onComplete: () => { toastEl.hidden = true } })
+  gsap.to(toastEl, { y: 16, opacity: 0, duration: 0.22, ease: 'power2.in', onComplete: () => { toastEl.hidden = true } })
 }
 
 const burstCv = $<HTMLCanvasElement>('.burst')
@@ -132,12 +142,13 @@ function burst(from: Element) {
 }
 function drawBurst() {
   bg.clearRect(0, 0, innerWidth, innerHeight)
+  const k = gsap.ticker.deltaRatio(60)
   for (const p of pxs) {
-    p.x += p.vx
-    p.y += p.vy
-    p.vy += 0.55
-    p.vx *= 0.97
-    p.life -= 0.016
+    p.x += p.vx * k
+    p.y += p.vy * k
+    p.vy += 0.55 * k
+    p.vx *= 0.97 ** k
+    p.life -= 0.016 * k
     bg.globalAlpha = p.life > 0.3 ? 1 : p.life / 0.3
     bg.fillStyle = p.c
     const g = 3
@@ -225,7 +236,7 @@ function openWallets() {
     modal.close()
   })
   if (!modal.open) modal.showModal()
-  if (!reduced) gsap.from('.modal__in', { y: 20, opacity: 0, duration: 0.35, ease: 'steps(5)' })
+  if (!reduced) enter($$('.modal__in'), 20)
 }
 
 walletBtn.addEventListener('click', openWallets)
@@ -257,7 +268,7 @@ function moveInk(animate = true) {
   }
   const p = on.parentElement!.getBoundingClientRect()
   const r = on.getBoundingClientRect()
-  gsap.to(ink, { x: r.left - p.left - 3, width: r.width, duration: animate && !reduced ? 0.35 : 0, ease: 'steps(6)' })
+  gsap.to(ink, { x: r.left - p.left - 3, width: r.width, duration: animate && !reduced ? 0.55 : 0, ease: 'expo.out' })
 }
 
 function show(v: View) {
@@ -266,11 +277,7 @@ function show(v: View) {
   moveInk()
   const sec = $(`[data-view="${v}"]`)
   if (!reduced) {
-    gsap.fromTo(
-      $$('.label, .title, .lede, .filters, .back', sec),
-      { opacity: 0, y: 14 },
-      { opacity: 1, y: 0, duration: 0.45, stagger: 0.05, ease: 'steps(5)', overwrite: true },
-    )
+    enter($$('.label, .title, .lede, .filters, .back', sec))
   }
 }
 
@@ -368,7 +375,7 @@ async function paintCards(el: HTMLElement, list: Offer[], empty: string, cta?: s
   const infos = await Promise.all(list.map((o) => tokenInfo(o.mint).catch(() => null)))
   el.innerHTML = list.map((o, i) => card(o, infos[i], cta)).join('')
   if (!reduced) {
-    gsap.fromTo($$('.card', el), { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.4, stagger: 0.04, ease: 'steps(5)' })
+    enter($$('.card', el), 18, 0.04)
   }
 }
 
@@ -751,7 +758,7 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
   }
 
   if (!reduced) {
-    gsap.fromTo($$('.offer__title, .fill, .offer__meta, .share, .buy', box), { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.45, stagger: 0.06, ease: 'steps(5)' })
+    enter($$('.offer__title, .fill, .offer__meta, .share, .buy', box), 16, 0.06)
     gsap.from($('.offer__title b', box), { duration: 0.8, scrambleText: { text: fmtUnits(left, dec, 2), chars: '0123456789' } })
   }
   if (fresh && mine) setTimeout(() => burst($('.done', box)), 250)

@@ -29,8 +29,9 @@ against the model, not proven.
 - **Fee:** a fixed rate in basis points, at most `capBps` (1%), set once at deploy. Fees go to a
   program-owned fee box. A plain wallet would let whoever empties it block small trades, because of
   Solana's rent rule.
-- **No admin:** the rate and the fee wallet are constants in the program. The program is deployed
-  with no upgrade authority, so nobody can change them. In the model they are a `Config` that no step
+- **No admin:** the rate and the fee wallet are constants in the program. On mainnet the program is
+  deployed with no upgrade authority, so nobody can change them. (On devnet it is still upgradeable; see
+  [Devnet](#devnet).) In the model they are a `Config` that no step
   can change.
 
 ## What is proved
@@ -149,8 +150,10 @@ These are by design, not hidden. None of them breaks a stated property.
 
 - **Offer.** A fresh keypair account that must sign `make`, so nobody can create or claim it first.
 - **Vault.** A token account owned by the program address `["offr", offer, bump]`.
-  - `make` proves that address can sign for the vault, with a signed transfer of 0 tokens from the
-    vault to itself.
+  - `make` checks that address owns the vault, with no delegate and no close authority, so nobody else
+    can move the tokens out or close it.
+  - `make` also proves that address can sign for the vault, with a signed transfer of 0 tokens from the
+    vault to itself. (That transfer alone is not enough: a delegate can sign it too.)
   - So a wrong bump can't lock tokens in, and `cancel` can always sign.
 - **Fee box.** A program-owned account at a fixed address. Only `sweep` takes lamports out, and only to
   the fixed fee wallet.
@@ -265,7 +268,7 @@ These theorems rest on stated assumptions, not hidden ones:
 
 The program runs on devnet at `FHbMUozk9oghyZxTcdd7F3h2cPnKXekApt11qepzKYjd`. It is still upgradeable there, so
 fixes can go in; it is not frozen. The bytes on chain match `build/otc.so`, sha256
-`f69382dc96863187ac13ff0caf9832a082ae7641cb29be1960c1043535a30f07`.
+`bfedb892388f4e34fb1602de678e96b75046561ac179353a553a14d08785b750`.
 
 - Fee box: `RZ3yF32zuaYMJiCYyTFxzxwG7EztTKc8RyrHBgFuKbt`. Fee wallet: `6hy4x7KSJEAEhwTU4dMCfhdGLHnxac4fE56puqevuEXZ`.
   Both are devnet test addresses; mainnet will use others.
@@ -296,7 +299,12 @@ npm run dev     # http://localhost:5195, the desk at /app/
 npm run build   # static files in web/dist
 ```
 
-Optional settings at build time: `VITE_RPC_URL` (the devnet RPC by default), `VITE_APP_URL` (where the
+The pages talk to the chain through `/api/rpc` ([web/api/rpc.js](web/api/rpc.js)), which adds the RPC
+provider's address from the server-only `HELIUS_RPC_URL`, so its key never reaches the browser. It lets
+through only the calls the desk makes ([web/api/_rules.js](web/api/_rules.js)); `npm run dev` serves the
+same route from `web/.env.local`.
+
+Optional settings at build time: `VITE_RPC_URL` (skips the proxy; for tests only), `VITE_APP_URL` (where the
 landing's buttons go, `/app/` by default), `VITE_LANDING_URL` and `VITE_REPO_URL`.
 
 ## Building

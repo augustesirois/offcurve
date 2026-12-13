@@ -24,7 +24,8 @@ No account may appear twice in one instruction.
   fresh keypair that must sign `make`, so nobody else can create or claim an account there first.
 * **Authority**: the program address `["offr", offer, bump]`. It owns the vault and signs for it.
 * **Vault**: a token account of the mint, owned by the authority. The seller's transaction creates it (for
-  example as the authority's associated token account). `make` proves the authority can sign for it, by a
+  example as the authority's associated token account). `make` checks it is owned by the authority, with no
+  delegate and no close authority, and proves the authority can sign for it, by a
   signed transfer of 0 tokens from the vault to itself, so a wrong bump can never lock the tokens in.
 * **Fee box**: an account owned by this program at the fixed address `FEE_BOX`, created once at deploy with no
   data. Fees go into it; only `sweep` takes lamports out, and only to `FEE_WALLET`.
@@ -246,6 +247,11 @@ authority's seeds. Written as lean-svm writes its own calls (`CPI.lean`). -/
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr vault) (AccountView.keyPtr tokProg)) errBadVault
   SolanaM.require ((← AccountView.dataLen vault) ≥ 165) errBadVault
   SolanaM.require ((← AccountView.readDataU32 vault 109) == 0) errBadVault
+  -- owned by the authority itself, with no delegate and no close authority: nobody but the program can move
+  -- or close it (a delegate could also sign the empty transfer below, so that alone doesn't prove ownership)
+  SolanaM.require (← pubkeyEq (AccountView.dataPtr vault + 32) (AccountView.keyPtr auth)) errBadVault
+  SolanaM.require ((← AccountView.readDataU32 vault 72) == 0) errBadVault
+  SolanaM.require ((← AccountView.readDataU32 vault 129) == 0) errBadVault
   let bump ← loadU8 ix 1
   let flags := (← loadU8 ix 2).toUInt64
   let expires : UInt8 := if flags &&& 1 == 1 then 1 else 0

@@ -436,6 +436,36 @@ fn scenarios(so: &str, t22: bool, rep: &mut Report) {
     let r = env.make_raw(&seller, &vk, &v, w_tok, bump, 100, SOL, None, None, true);
     rep.check(&c("vault not owned by the authority refused"), r.is_err() && env.tokens(&w_tok) == 100);
 
+    // a vault the seller still owns, with the authority only as its delegate: the delegate can sign the empty
+    // transfer, but the seller could empty the vault after make. Refused.
+    // Then the authority's own vault with a delegate, or with a close authority, set by whoever built it: refused.
+    for (what, owner_is_seller, delegate, close) in [
+        ("vault the seller owns, authority as delegate, refused", true, true, false),
+        ("authority's vault with a delegate refused", false, true, false),
+        ("authority's vault with a close authority refused", false, false, true),
+    ] {
+        let (ak, mut a) = env.fresh_offer(&seller, mint);
+        let owner = if owner_is_seller { seller.pubkey() } else { a.auth };
+        let mut d = token_data(&mint.key, &owner, 0, t22);
+        if delegate {
+            let to = if owner_is_seller { a.auth } else { other.pubkey() };
+            d[72..76].copy_from_slice(&1u32.to_le_bytes());
+            d[76..108].copy_from_slice(to.as_ref());
+            d[121..129].copy_from_slice(&u64::MAX.to_le_bytes());
+        }
+        if close {
+            d[129..133].copy_from_slice(&1u32.to_le_bytes());
+            d[133..165].copy_from_slice(seller.pubkey().as_ref());
+        }
+        let vault = Address::new_unique();
+        let lam = env.rent(d.len());
+        env.put(vault, lam, d, mint.prog);
+        a.vault = vault;
+        let (_, bump) = auth_of(&env.program, &a.key);
+        let r = env.make_raw(&seller, &ak, &a, w_tok, bump, 100, SOL, None, None, true);
+        rep.check(&c(what), r.is_err() && env.tokens(&w_tok) == 100 && env.tokens(&vault) == 0);
+    }
+
     // sweep
     let fb = env.lamports(&FEE_BOX);
     let fw = env.lamports(&FEE_WALLET);

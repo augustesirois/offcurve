@@ -65,7 +65,11 @@
           "value": "desk.offcurve.trade"
         }
       ],
-      "destination": "/app/index.html"
+      "destination": "/app/"
+    },
+    {
+      "source": "/",
+      "destination": "/landing.html"
     }
   ],
   "headers": [

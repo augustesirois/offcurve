@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "stage": "mv dist/index.html dist/landing.html"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",

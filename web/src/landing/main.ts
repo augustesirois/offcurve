@@ -16,6 +16,31 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
 const mobile = () => window.innerWidth < 900
 const SCRAMBLE = '█▓▒░<>/\\01x+'
 
+/**
+ * Scrambles `el` into `text` without moving anything around it. The scramble glyphs come
+ * from a fallback font with other widths, and a reveal starts from no text at all, so the
+ * box would jump: an invisible copy of the final text holds the size, the scramble plays on top.
+ */
+function scramble(el: HTMLElement, text: string, vars: gsap.TweenVars = {}, scr: object = {}, from?: string) {
+  let live = el.querySelector<HTMLElement>(':scope > .hold > .hold__live')
+  let ghost = el.querySelector<HTMLElement>(':scope > .hold > .hold__ghost')
+  if (!live || !ghost) {
+    const box = document.createElement('span')
+    box.className = 'hold'
+    ghost = document.createElement('span')
+    ghost.className = 'hold__ghost'
+    ghost.setAttribute('aria-hidden', 'true')
+    live = document.createElement('span')
+    live.className = 'hold__live'
+    live.textContent = el.textContent ?? ''
+    box.append(ghost, live)
+    el.replaceChildren(box)
+  }
+  ghost.textContent = text
+  if (from !== undefined) live.textContent = from
+  return gsap.to(live, { duration: 0.5, ...vars, scrambleText: { text, chars: SCRAMBLE, ...scr } })
+}
+
 // ───────── links ─────────
 $$<HTMLAnchorElement>('[data-app-link]').forEach((a) => (a.href = APP_URL))
 const appHost = new URL(APP_URL, location.href).host
@@ -62,7 +87,7 @@ async function boot() {
   const bar = $('.loader__bar')
   const cells = Array.from({ length: 24 }, () => bar.appendChild(document.createElement('i')))
   const count = $('.loader__count')
-  await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))])
+  await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 4000))])
   const o = { n: 0 }
   const tl = gsap.timeline()
   tl.to(o, {
@@ -158,9 +183,7 @@ function intro() {
 function reveal(el: HTMLElement, delay = 0) {
   const kind = el.dataset.reveal
   if (kind === 'label') {
-    const text = el.textContent ?? ''
-    el.textContent = ''
-    gsap.to(el, { duration: 1, delay, scrambleText: { text, chars: SCRAMBLE, speed: 0.6, revealDelay: 0.1 } })
+    scramble(el, el.textContent ?? '', { duration: 1, delay }, { speed: 0.6, revealDelay: 0.1 }, '')
   } else if (kind === 'card') {
     pixelIn(el, delay)
   } else {
@@ -246,7 +269,7 @@ function setupButtons() {
   $$('[data-scramble]').forEach((el) => {
     const text = el.textContent ?? ''
     el.closest('a,button')?.addEventListener('mouseenter', () => {
-      gsap.to(el, { duration: 0.5, overwrite: true, scrambleText: { text, chars: SCRAMBLE, speed: 0.9, revealDelay: 0.05 } })
+      scramble(el, text, { duration: 0.5, overwrite: true }, { speed: 0.9, revealDelay: 0.05 })
     })
   })
   if (matchMedia('(hover: none)').matches) return
@@ -318,7 +341,7 @@ function setupNav() {
       const n = Array.isArray(j.result) ? j.result.length : null
       if (!n) return
       const el = $('[data-offers]')
-      gsap.to(el, { duration: 0.8, scrambleText: { text: `· ${n} open offer${n === 1 ? '' : 's'}`, chars: SCRAMBLE } })
+      scramble(el, `· ${n} open offer${n === 1 ? '' : 's'}`, { duration: 0.8 })
     })
     .catch(() => {})
 }
@@ -364,7 +387,7 @@ function setupSteps() {
     gsap.fromTo($('.step__text', el), { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.6, ease: 'expo.out', delay: 0.08 })
     gsap.fromTo($$('.ticket > *', el), { opacity: 0, x: -10 }, { opacity: 1, x: 0, duration: 0.3, ease: 'steps(3)', stagger: 0.06, delay: 0.15 })
     bars.forEach((b, i) => b.classList.toggle('on', i <= n))
-    gsap.to(count, { duration: 0.4, overwrite: true, scrambleText: { text: `0${n + 1} / 04`, chars: '0123456789' } })
+    scramble(count, `0${n + 1} / 04`, { duration: 0.4, overwrite: true }, { chars: '0123456789' })
   }
   ScrollTrigger.create({
     trigger: '.steps', start: 'top top', end: 'bottom bottom',
@@ -378,10 +401,10 @@ function setupSteps() {
   btn.addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(new URL(APP_URL, location.href).href) } catch { /* ignore */ }
     btn.classList.add('done')
-    gsap.to(btn, { duration: 0.4, scrambleText: { text: 'Copied ✓', chars: SCRAMBLE } })
+    scramble(btn, 'Copied ✓', { duration: 0.4 })
     gsap.delayedCall(1.6, () => {
       btn.classList.remove('done')
-      gsap.to(btn, { duration: 0.4, scrambleText: { text: 'Copy', chars: SCRAMBLE } })
+      scramble(btn, 'Copy', { duration: 0.4 })
     })
   })
 }
@@ -458,7 +481,7 @@ function setupHud() {
       trigger: sec, start: 'top 50%', end: 'bottom 50%',
       onToggle: (s) => {
         if (!s.isActive) return
-        gsap.to(out, { duration: 0.5, scrambleText: { text: `${String(i).padStart(2, '0')} / ${sec.dataset.sectionName}`, chars: SCRAMBLE } })
+        scramble(out, `${String(i).padStart(2, '0')} / ${sec.dataset.sectionName}`, { duration: 0.5 })
       },
     })
   })
@@ -498,7 +521,7 @@ function setupEnd() {
     })
   })
   const word = $('.foot__word')
-  word.addEventListener('mouseenter', () => gsap.to(word, { duration: 0.8, scrambleText: { text: 'offcurve', chars: SCRAMBLE } }))
+  word.addEventListener('mouseenter', () => scramble(word, 'offcurve', { duration: 0.8 }))
 }
 
 function setupScroll() {

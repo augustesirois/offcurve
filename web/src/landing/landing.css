@@ -116,6 +116,11 @@ main, .foot { position: relative; z-index: 2; }
 .mint--b { width: clamp(36px, 4.4vw, 64px); aspect-ratio: 1; right: 22%; top: 24%; }
 .mint--c { width: clamp(40px, 4.8vw, 70px); aspect-ratio: 1; left: 52%; bottom: 16%; }
 
+/* scrambled text: the invisible final text holds the size, the scramble plays over it */
+.hold { position: relative; display: inline-block; }
+.hold__ghost { visibility: hidden; }
+.hold__live { position: absolute; inset: 0; overflow: hidden; }
+
 /* ───────── hero ───────── */
 .hero {
   position: relative;

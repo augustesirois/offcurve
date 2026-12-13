@@ -9,6 +9,7 @@ import {
   testTokenTx, explain, OFFER_LEN, type Offer, type TokenInfo, type Holding,
 } from './chain'
 import { wallets } from './wallet'
+import { eventsFor, markSoldOut, chrono, NoHistory, type Ev } from './history'
 import { LANDING_URL } from '../shared/config'
 
 gsap.registerPlugin(ScrambleTextPlugin)
@@ -59,6 +60,16 @@ function timeLeft(expiry: number): string {
   return `${Math.floor(s / 86400)}d left`
 }
 const expired = (o: Offer) => o.expiry !== null && o.expiry <= Date.now() / 1000
+/** Nothing left to buy. The offer stays open until its seller closes it and takes the rent back. */
+const soldOut = (o: Offer) => o.sold >= o.amount
+function ago(t: number): string {
+  const s = Math.max(0, Date.now() / 1000 - t)
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`
+  if (s < 86400 * 7) return `${Math.floor(s / 86400)}d ago`
+  return new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+}
 
 const explorer = (kind: 'address' | 'tx', k: string) => `https://explorer.solana.com/${kind}/${k}?cluster=devnet`
 const offerUrl = (k: PublicKey | string) =>
@@ -248,19 +259,23 @@ walletBtn.addEventListener('click', openWallets)
 $('[data-close]', modal).addEventListener('click', () => modal.close())
 modal.addEventListener('click', (e) => { if (e.target === modal) modal.close() })
 wallets.onChange(() => {
+  heard = null
+  alertsFor = ''
+  watchingSince = Math.floor(Date.now() / 1000) - 5
+  poll()
   paintWallet()
   refreshBalance()
   render()
 })
 
 // ───────── routing ─────────
-type View = 'offers' | 'sell' | 'mine' | 'offer'
+type View = 'offers' | 'sell' | 'mine' | 'alerts' | 'offer'
 let view: View = 'offers'
 
 function route(): View {
   if (new URLSearchParams(location.search).get('o')) return 'offer'
   const h = location.hash.slice(1)
-  return h === 'sell' || h === 'mine' ? h : 'offers'
+  return h === 'sell' || h === 'mine' || h === 'alerts' ? h : 'offers'
 }
 
 function moveInk(animate = true) {
@@ -311,6 +326,7 @@ function render() {
   if (v === 'offers') renderOffers()
   if (v === 'mine') renderMine()
   if (v === 'sell') renderSell()
+  if (v === 'alerts') renderAlerts()
   if (v === 'offer') renderOffer()
 }
 
@@ -319,11 +335,13 @@ let offers: Offer[] | null = null
 let loading: Promise<Offer[]> | null = null
 let filter: 'all' | 'public' | 'me' = 'all'
 
+let offersAt = 0
 async function loadOffers(force = false): Promise<Offer[]> {
-  if (offers && !force) return offers
+  // older than 15 s: read again, so a tab doesn't show what was left before someone bought
+  if (offers && !force && Date.now() - offersAt < 15_000) return offers
   if (!loading) {
     loading = fetchOffers()
-      .then((list) => (offers = list))
+      .then((list) => { offersAt = Date.now(); return (offers = list) })
       .finally(() => (loading = null))
   }
   return loading
@@ -335,7 +353,7 @@ function skeletons(el: HTMLElement, n = 3) {
 
 function fillBar(o: Offer) {
   const left = Number(o.amount - o.sold) / Number(o.amount)
-  const on = Math.max(1, Math.round(left * 24))
+  const on = soldOut(o) ? 0 : Math.max(1, Math.round(left * 24))
   return `<div class="fill" aria-label="${Math.round(left * 100)}% left">${Array.from({ length: 24 }, (_, i) => `<i class="${i < on ? 'on' : ''}"></i>`).join('')}</div>`
 }
 
@@ -343,6 +361,7 @@ function tags(o: Offer) {
   const me = wallets.publicKey
   const t: string[] = []
   if (me && o.seller.equals(me)) t.push('<span class="tag tag--ink">Yours</span>')
+  if (soldOut(o)) return t.join('') // the stamp (cards) and the title (offer page) say it
   if (o.taker) t.push(me && o.taker.equals(me) ? '<span class="tag tag--mint">For you</span>' : '<span class="tag">Private</span>')
   if (o.expiry !== null) t.push(expired(o) ? '<span class="tag">Expired</span>' : `<span class="tag tag--blue">${timeLeft(o.expiry)}</span>`)
   if (o.sold > 0n) t.push('<span class="tag">Partly sold</span>')
@@ -353,8 +372,11 @@ function card(o: Offer, info: TokenInfo | null, cta = 'Open offer') {
   const dec = o.decimals
   const left = o.amount - o.sold
   const sym = info?.symbol ?? short(o.mint)
+  const out = soldOut(o)
+  const mine = !!(wallets.publicKey && o.seller.equals(wallets.publicKey))
+  const go = out ? (mine ? 'Collect your rent' : 'See how it went') : cta
   return `
-  <a class="card" href="?o=${o.key.toBase58()}">
+  <a class="card${out ? ' card--sold' : ''}" href="?o=${o.key.toBase58()}">
     <div class="card__top">
       <div class="card__id">
         <img class="tok__pic" src="${tokenPic(o.mint)}" alt="" />
@@ -364,12 +386,13 @@ function card(o: Offer, info: TokenInfo | null, cta = 'Open offer') {
     </div>
     ${fillBar(o)}
     <dl class="card__rows mono">
-      <div><dt>Left</dt><dd>${fmtUnits(left, dec, 2)} <span class="muted">of ${fmtUnits(o.amount, dec, 2)}</span></dd></div>
+      <div><dt>Left</dt><dd>${out ? 'none' : `${fmtUnits(left, dec, 2)} <span class="muted">of ${fmtUnits(o.amount, dec, 2)}</span>`}</dd></div>
       <div><dt>Each</dt><dd>${each(o.price, o.amount, dec)} SOL</dd></div>
-      <div><dt>All that's left</dt><dd>${sol(cost(left, o.price, o.amount))} SOL</dd></div>
+      <div>${out ? `<dt>Went for</dt><dd>${sol(o.price)} SOL</dd>` : `<dt>All that's left</dt><dd>${sol(cost(left, o.price, o.amount))} SOL</dd>`}</div>
       <div><dt>Seller</dt><dd>${short(o.seller)}</dd></div>
     </dl>
-    <div class="card__go mono"><span>${cta}</span><span>→</span></div>
+    ${out ? '<span class="stamp" aria-hidden="true">Sold out</span>' : ''}
+    <div class="card__go mono"><span>${go}</span><span>→</span></div>
   </a>`
 }
 
@@ -382,6 +405,7 @@ async function paintCards(el: HTMLElement, list: Offer[], empty: string, cta?: s
   el.innerHTML = list.map((o, i) => card(o, infos[i], cta)).join('')
   if (!reduced) {
     enter($$('.card', el), 18, 0.04)
+    gsap.from($$('.stamp', el), { scale: 2.2, opacity: 0, duration: 0.5, ease: 'back.out(2)', delay: 0.35, stagger: 0.06 })
   }
 }
 
@@ -395,8 +419,9 @@ async function renderOffers(force = false) {
     const forMe = (o: Offer) => !!(me && o.taker?.equals(me))
     const show = (o: Offer) =>
       filter === 'public' ? !o.taker : filter === 'me' ? forMe(o) : !o.taker || forMe(o) || !!(me && o.seller.equals(me))
-    const list = all.filter(show).sort((a, b) => Number(expired(a)) - Number(expired(b)))
-    $('[data-count]').textContent = `/// ${all.length}`
+    const rank = (o: Offer) => (soldOut(o) ? 2 : expired(o) ? 1 : 0)
+    const list = all.filter(show).sort((a, b) => rank(a) - rank(b))
+    $('[data-count]').textContent = `/// ${all.filter((o) => !soldOut(o)).length}`
     await paintCards(el, list, `
       <div class="empty">
         <h3>${filter === 'me' ? 'Nothing for you yet.' : 'Quiet desk.'}</h3>
@@ -507,8 +532,13 @@ function markToken() {
   $$('.tok').forEach((b) => b.classList.toggle('is-on', b.dataset.mint === sellState.token?.mint.toBase58()))
 }
 
-async function pickToken(mint: PublicKey) {
-  const info = await tokenInfo(mint).catch(() => null)
+/** `tries` > 1 for a mint made a moment ago, which the RPC may not show yet. */
+async function pickToken(mint: PublicKey, tries = 1) {
+  let info: TokenInfo | null = null
+  for (let i = 0; i < tries && !info; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 1500))
+    info = await tokenInfo(mint).catch(() => null)
+  }
   if (!info) {
     toast("That isn't a token mint on devnet.", 'err', 4000)
     return
@@ -646,7 +676,7 @@ $('[data-testmint]').addEventListener('click', async (e) => {
     burst(btn)
     heldFor = ''
     await renderSell()
-    pickToken(mintKey)
+    pickToken(mintKey, 5)
   }
 })
 
@@ -669,14 +699,9 @@ async function renderOffer() {
     box.innerHTML = `<div class="empty"><h3>Can't reach devnet.</h3><p>${esc(explain(e))}</p></div>`
     return
   }
-  if (!o && flash?.key === key.toBase58()) {
-    box.innerHTML = `<div class="empty"><h3>Sold out.</h3><p>You got the last of it.</p>${flash.html}<a class="btn" href="./#offers">See open offers <span class="btn__arrow">↗</span></a></div>`
-    flash = null
-    return
-  }
   if (!o) {
-    box.innerHTML = `<div class="empty"><h3>This one's gone.</h3><p>Sold out, or the seller took it back. Either way, it's closed.</p><a class="btn" href="./#offers">See open offers <span class="btn__arrow">↗</span></a></div>`
-    return
+    flash = null
+    return paintGone(box, key)
   }
   const [info, vault] = await Promise.all([tokenInfo(o.mint).catch(() => null), conn.getBalance(o.vault).catch(() => 0)])
   paintOffer(box, o, info, fresh, vault)
@@ -689,11 +714,29 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
   const sym = info?.symbol ?? short(o.mint)
   const mine = !!(me && o.seller.equals(me))
   const url = offerUrl(o.key)
-  const post = `https://x.com/intent/post?text=${encodeURIComponent(`${fmtUnits(left, dec, 2)} $${sym} on the desk at ${each(o.price, o.amount, dec)} SOL each. Off the curve, no slippage.`)}&url=${encodeURIComponent(url)}`
+  const out = soldOut(o)
+  const big = out ? 'Sold out' : fmtUnits(left, dec, 2)
+  const said = out
+    ? `Sold out: ${fmtUnits(o.amount, dec, 2)} $${sym} on the desk, off the curve.`
+    : `${fmtUnits(left, dec, 2)} $${sym} on the desk at ${each(o.price, o.amount, dec)} SOL each. Off the curve, no slippage.`
+  const post = `https://x.com/intent/post?text=${encodeURIComponent(said)}&url=${encodeURIComponent(url)}`
   const forOther = !!(o.taker && !(me && o.taker.equals(me)))
 
   let side = ''
-  if (mine) {
+  if (mine && out) {
+    side = `
+      <div class="buy">
+        <p class="mono label"><i></i>Your offer</p>
+        <div class="done"><b>Sold out.</b><span>All ${fmtUnits(o.amount, dec, 2)} $${esc(sym)} found buyers. The SOL came to your wallet with each buy.</span></div>
+        <dl class="sum mono">
+          <div><dt>Rent waiting for you</dt><dd>${sol(BigInt(o.rent + vaultRent), 6)} SOL</dd></div>
+        </dl>
+        <button class="btn" data-cancel>Close it and collect the rent</button>
+        <p class="fine mono">A sold-out offer stays open until you close it. Closing sends its rent back to you.</p>
+      </div>`
+  } else if (out) {
+    side = `<div class="buy"><p class="mono label"><i></i>Buy</p><div class="note mono">Sold out. Every last token found a buyer.</div><a class="btn btn--ghost" href="./#offers">See what's still open <span class="btn__arrow">↗</span></a></div>`
+  } else if (mine) {
     side = `
       <div class="buy">
         <p class="mono label"><i></i>Your offer</p>
@@ -739,11 +782,11 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
   box.innerHTML = `
     <div>
       <p class="mono label" style="margin-bottom:18px"><i></i>Offer ${short(o.key)} ${tags(o) ? `<span class="card__tags">${tags(o)}</span>` : ''}</p>
-      <h1 class="offer__title"><b>${fmtUnits(left, dec, 2)}</b><br /><span>$${esc(sym)}</span></h1>
+      <h1 class="offer__title"><b>${big}</b><br /><span>$${esc(sym)}</span></h1>
       ${fillBar(o)}
       <dl class="offer__meta mono" style="margin-top:22px">
         <div><dt>Each</dt><dd>${each(o.price, o.amount, dec)} SOL</dd></div>
-        <div><dt>All that's left</dt><dd>${sol(cost(left, o.price, o.amount))} SOL</dd></div>
+        <div>${out ? `<dt>Went for</dt><dd>${sol(o.price)} SOL</dd>` : `<dt>All that's left</dt><dd>${sol(cost(left, o.price, o.amount))} SOL</dd>`}</div>
         <div><dt>Ends</dt><dd>${o.expiry === null ? 'never' : expired(o) ? 'ended' : `${new Date(o.expiry * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · ${timeLeft(o.expiry)}`}</dd></div>
         <div><dt>Who can buy</dt><dd>${o.taker ? `only ${short(o.taker)}` : 'anyone'}</dd></div>
         <div><dt>Seller</dt><dd><a href="${explorer('address', o.seller.toBase58())}" target="_blank" rel="noopener">${short(o.seller)} ↗</a></dd></div>
@@ -755,6 +798,8 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
         <button class="btn btn--mint btn--sm" data-copy>Copy link</button>
         <a class="btn btn--ghost btn--sm" href="${post}" target="_blank" rel="noopener">Post on X ↗</a>
       </div>
+      <p class="mono label" style="margin:30px 0 12px"><i></i>History</p>
+      <ol class="hist" data-hist><li class="hist__wait mono">Reading the chain…</li></ol>
     </div>
     ${side}`
   if (flash?.key === o.key.toBase58()) {
@@ -765,9 +810,10 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
 
   if (!reduced) {
     enter($$('.offer__title, .fill, .offer__meta, .share, .buy', box), 16, 0.06)
-    gsap.from($('.offer__title b', box), { duration: 0.8, scrambleText: { text: fmtUnits(left, dec, 2), chars: '0123456789' } })
+    gsap.from($('.offer__title b', box), { duration: 0.8, scrambleText: { text: big, chars: out ? 'SOLDUT' : '0123456789' } })
   }
   if (fresh && mine) setTimeout(() => burst($('.done', box)), 250)
+  fillHistory(box, o.key, dec, out)
 
   $('[data-copy]', box).addEventListener('click', async (e) => {
     const b = e.currentTarget as HTMLButtonElement
@@ -785,7 +831,8 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
       burst(btn)
       offers = null
       heldFor = ''
-      box.innerHTML = `<div class="empty"><h3>Back in your wallet.</h3><p>${fmtUnits(left, dec)} $${esc(sym)} and the rent came home. <a href="${explorer('tx', sig)}" target="_blank" rel="noopener">See it ↗</a></p><a class="btn" href="./#sell">Make another <span class="btn__arrow">↗</span></a></div>`
+      const what = out ? 'The rent came home.' : `${fmtUnits(left, dec)} $${esc(sym)} and the rent came home.`
+      box.innerHTML = `<div class="empty"><h3>${out ? 'Closed.' : 'Back in your wallet.'}</h3><p>${what} <a href="${explorer('tx', sig)}" target="_blank" rel="noopener">See it ↗</a></p><a class="btn" href="./#sell">Make another <span class="btn__arrow">↗</span></a></div>`
     }
   })
 
@@ -853,6 +900,235 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
   paint()
 }
 
+// ───────── history: what happened to one offer ─────────
+function histRow(e: Ev, dec: number): string {
+  const me = wallets.publicKey?.toBase58()
+  const who = (k: string) => (k === me ? 'You' : short(k))
+  const n = (s: string) => `<b>${fmtUnits(BigInt(s), dec, 2)}</b>`
+  const text =
+    e.kind === 'make' ? `${who(e.seller)} posted ${n(e.amount!)} for ${sol(BigInt(e.price!))} SOL`
+    : e.kind === 'take' ? `${who(e.buyer!)} bought ${n(e.qty!)} for ${sol(BigInt(e.paid!), 6)} SOL`
+    : e.qty === '0' ? `${who(e.seller)} closed it. The rent went home.`
+    : `${who(e.seller)} took back ${n(e.qty!)}`
+  const when = new Date(e.time * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
+  const link = `<a class="hist__tx mono" href="${explorer('tx', e.sig)}" target="_blank" rel="noopener" aria-label="See the transaction">↗</a>`
+  const row = `<li class="hist__${e.kind}"><span class="hist__t mono" title="${when}">${ago(e.time)}</span><span class="hist__x">${text}</span>${link}</li>`
+  return e.soldOut ? row + '<li class="hist__out"><span class="hist__t mono"></span><span class="hist__x"><b>Sold out.</b> Every last token found a buyer.</span><span></span></li>' : row
+}
+
+const NO_HISTORY = 'The RPC is rationing history reads right now. Give it a minute.'
+
+/** One offer's history, oldest first. A busy RPC turns requests away for a few seconds, so try again
+ *  twice, a little later each time, before giving up. */
+async function offerEvents(key: PublicKey, outNow: boolean, tries = 3): Promise<Ev[]> {
+  const k = key.toBase58()
+  for (let i = 1; ; i++) {
+    try {
+      const evs = (await eventsFor(key, 60)).filter((e) => e.offer === k)
+      return chrono(markSoldOut(evs, outNow ? new Set([k]) : undefined))
+    } catch (e) {
+      if (i >= tries) throw e
+      await new Promise((r) => setTimeout(r, 2000 * i))
+    }
+  }
+}
+
+async function fillHistory(box: HTMLElement, key: PublicKey, dec: number, outNow: boolean) {
+  const el = $('[data-hist]', box)
+  try {
+    const evs = await offerEvents(key, outNow)
+    if (!el.isConnected) return
+    el.innerHTML = evs.length ? evs.map((e) => histRow(e, dec)).join('') : '<li class="hist__wait mono">Nothing yet.</li>'
+    if (!reduced) enter($$('li', el), 8, 0.04)
+  } catch (e) {
+    if (!el.isConnected) return
+    el.innerHTML = `<li class="hist__wait mono">${e instanceof NoHistory ? NO_HISTORY : "Couldn't read the history just now."} <button class="link" data-again>Try again</button></li>`
+    $('[data-again]', el).addEventListener('click', () => {
+      el.innerHTML = '<li class="hist__wait mono">Reading the chain…</li>'
+      fillHistory(box, key, dec, outNow)
+    })
+  }
+}
+
+/** A closed offer: say how it ended, from its history. */
+async function paintGone(box: HTMLElement, key: PublicKey) {
+  let evs: Ev[] = []
+  try { evs = await offerEvents(key, false) } catch { /* the plain message below */ }
+  if (!evs.length) {
+    box.innerHTML = `<div class="empty"><h3>This one's gone.</h3><p>Sold out, or the seller took it back. Either way, it's closed.</p><a class="btn" href="./#offers">See open offers <span class="btn__arrow">↗</span></a></div>`
+    return
+  }
+  const info = await tokenInfo(new PublicKey(evs[0].mint)).catch(() => null)
+  const dec = info?.decimals ?? 0
+  const sym = esc(info?.symbol ?? short(evs[0].mint))
+  const make = evs.find((e) => e.kind === 'make')
+  const out = evs.some((e) => e.soldOut)
+  box.innerHTML = `
+    <div class="empty">
+      <h3>${out ? 'Sold out.' : 'Taken back.'}</h3>
+      <p>${out ? `All ${make ? `${fmtUnits(BigInt(make.amount!), dec, 2)} ` : ''}$${sym} found buyers. The offer is closed now.` : `The seller took the rest of the $${sym} back. This offer is closed.`}</p>
+      <a class="btn" href="./#offers">See open offers <span class="btn__arrow">↗</span></a>
+    </div>
+    <div>
+      <p class="mono label" style="margin-bottom:12px"><i></i>History</p>
+      <ol class="hist">${evs.map((e) => histRow(e, dec)).join('')}</ol>
+    </div>`
+  if (!reduced) enter($$('.empty, .hist li', box), 12, 0.04)
+}
+
+// ───────── alerts: sales on your bags ─────────
+// Read from your wallet's own transactions, so there is nothing to sign up for. A tab that is open
+// checks every 20 seconds and pings on a new sale.
+const seenKey = (me: string) => `offcurve.seen.${me}`
+const isSale = (e: Ev, me: string) => e.kind === 'take' && e.seller === me && e.buyer !== me
+let alertEvs: Ev[] = []
+let alertsFor = ''
+let heard: Set<string> | null = null // sales this tab already knows about
+let watchingSince = Math.floor(Date.now() / 1000) - 5 // sales after this are news
+let pollPause = 0 // the RPC said "too many": skip polls until then
+
+async function loadAlerts(): Promise<Ev[]> {
+  const me = wallets.publicKey
+  if (!me) return []
+  const k = me.toBase58()
+  const [evs, all] = await Promise.all([eventsFor(me, 30), loadOffers().catch(() => [] as Offer[])])
+  const outNow = new Set(all.filter(soldOut).map((o) => o.key.toBase58()))
+  alertEvs = markSoldOut(evs.filter((e) => e.seller === k || e.buyer === k), outNow)
+  alertsFor = k
+  return alertEvs
+}
+
+async function alertRow(e: Ev, me: string, seen: number, openOut: Set<string>): Promise<string> {
+  const mint = new PublicKey(e.mint)
+  const info = await tokenInfo(mint).catch(() => null)
+  const dec = info?.decimals ?? 0
+  const sym = `$${esc(info?.symbol ?? short(mint))}`
+  const n = (s: string) => fmtUnits(BigInt(s), dec, 2)
+  const sale = isSale(e, me)
+  const [head, sub] =
+    sale ? [`Sold ${n(e.qty!)} ${sym}`, `${short(e.buyer!)} paid you ${sol(BigInt(e.paid!), 6)} SOL`]
+    : e.kind === 'take' ? [`You bought ${n(e.qty!)} ${sym}`, `${sol(BigInt(e.paid!) + BigInt(e.fee!), 6)} SOL with the fee`]
+    : e.kind === 'make' ? [`You posted ${n(e.amount!)} ${sym}`, `${sol(BigInt(e.price!))} SOL for the lot`]
+    : e.qty === '0' ? [`You closed ${sym}`, 'The rent came home.']
+    : [`You took back ${n(e.qty!)} ${sym}`, 'Tokens and rent came home.']
+  const out = sale && e.soldOut
+    ? `<span class="alert__out mono">Sold out${openOut.has(e.offer) ? ' · close it to collect the rent →' : ''}</span>`
+    : ''
+  return `
+    <div class="alert${sale ? ' alert--sale' : ''}${sale && e.time > seen ? ' is-new' : ''}">
+      <img class="tok__pic" src="${tokenPic(mint)}" alt="" />
+      <a class="alert__body" href="?o=${e.offer}"><b>${head}</b><span class="mono">${sub}</span>${out}</a>
+      <span class="alert__t mono">${ago(e.time)}</span>
+      <a class="alert__tx mono" href="${explorer('tx', e.sig)}" target="_blank" rel="noopener" aria-label="See the transaction">↗</a>
+    </div>`
+}
+
+async function renderAlerts() {
+  const el = $('[data-list="alerts"]')
+  const me = wallets.publicKey
+  paintPing()
+  if (!me) {
+    el.innerHTML = `<div class="empty"><h3>Who's this?</h3><p>Connect a wallet to see the sales on your bags.</p><button class="btn" data-connect>Connect wallet</button></div>`
+    return
+  }
+  const k = me.toBase58()
+  if (alertsFor !== k) el.innerHTML = '<div class="skeleton" style="height:76px"></div>'.repeat(3)
+  try {
+    const evs = await loadAlerts()
+    if (view !== 'alerts') return
+    const seen = Number(localStorage.getItem(seenKey(k)) ?? 0)
+    const openOut = new Set((offers ?? []).filter(soldOut).map((o) => o.key.toBase58()))
+    el.innerHTML = evs.length
+      ? (await Promise.all(evs.map((e) => alertRow(e, k, seen, openOut)))).join('')
+      : `<div class="empty"><h3>All quiet.</h3><p>When someone buys from one of your bags, it lands here. Keep a tab open and you get a ping too.</p><a class="btn" href="./#sell">Make an offer <span class="btn__arrow">↗</span></a></div>`
+    if (!reduced) enter($$('.alert', el), 12, 0.04)
+    localStorage.setItem(seenKey(k), String(Math.floor(Date.now() / 1000)))
+    paintBadge()
+  } catch (e) {
+    el.innerHTML = e instanceof NoHistory
+      ? `<div class="empty"><h3>Busy. Try again in a minute.</h3><p>Alerts read your wallet's transactions, and the public devnet RPC only lets a web page read a few a minute.</p><button class="btn btn--ghost" data-alerts-again>Try again</button></div>`
+      : `<div class="empty"><h3>Can't reach devnet.</h3><p>${esc(explain(e))}</p></div>`
+  }
+}
+
+function paintBadge() {
+  const b = $('[data-badge]')
+  const me = wallets.publicKey?.toBase58()
+  const seen = me ? Number(localStorage.getItem(seenKey(me)) ?? 0) : 0
+  const n = me && alertsFor === me ? alertEvs.filter((e) => isSale(e, me) && e.time > seen).length : 0
+  const was = b.hidden ? 0 : Number(b.dataset.n ?? 0)
+  b.hidden = n === 0
+  b.dataset.n = String(n)
+  b.textContent = n > 9 ? '9+' : String(n)
+  if (n > was && !reduced) gsap.fromTo(b, { scale: 1.8 }, { scale: 1, duration: 0.5, ease: 'back.out(3)' })
+}
+
+async function announce(e: Ev) {
+  const info = await tokenInfo(new PublicKey(e.mint)).catch(() => null)
+  const n = fmtUnits(BigInt(e.qty!), info?.decimals ?? 0, 2)
+  const sym = `$${info?.symbol ?? short(e.mint)}`
+  const got = sol(BigInt(e.paid!), 6)
+  toast(`<b>Sold ${n} ${esc(sym)}</b> · +${got} SOL${e.soldOut ? ' · sold out' : ''} <a href="?o=${e.offer}">See it</a>`, 'ok', 9000)
+  if ('Notification' in window && Notification.permission === 'granted') {
+    const note = new Notification(e.soldOut ? `Sold out: ${sym}` : `Someone bought your ${sym}`, { body: `${n} ${sym} for ${got} SOL`, tag: e.sig })
+    note.onclick = () => {
+      window.focus()
+      history.pushState(null, '', `${location.pathname}?o=${e.offer}`)
+      render()
+      note.close()
+    }
+  }
+}
+
+async function poll() {
+  const me = wallets.publicKey
+  if (!me) {
+    heard = null
+    paintBadge()
+    return
+  }
+  const k = me.toBase58()
+  if (Date.now() < pollPause) return
+  try {
+    const sales = (await loadAlerts()).filter((e) => isSale(e, k))
+    if (wallets.publicKey?.toBase58() !== k) return
+    // new = not announced yet, and made after this tab started watching (older ones are just history)
+    const known = heard ?? new Set<string>()
+    const fresh = sales.filter((e) => !known.has(e.sig) && e.time >= watchingSince)
+    for (const e of chrono(fresh)) announce(e)
+    if (fresh.length) {
+      offers = null
+      const here = new URLSearchParams(location.search).get('o')
+      if (view === 'alerts') renderAlerts()
+      else if (view === 'mine' || view === 'offers') render()
+      else if (view === 'offer' && fresh.some((e) => e.offer === here)) renderOffer()
+    }
+    heard = new Set([...known, ...sales.map((e) => e.sig)])
+    paintBadge()
+  } catch (e) {
+    if (e instanceof NoHistory) pollPause = Date.now() + 120_000 // otherwise the next round tries again
+  }
+}
+
+const pingBtn = $<HTMLButtonElement>('[data-ping]')
+function paintPing() {
+  const can = 'Notification' in window
+  const p = can ? Notification.permission : 'denied'
+  pingBtn.textContent = p === 'granted' ? 'Pings on ✓' : 'Ping me on a sale'
+  pingBtn.classList.toggle('is-on', p === 'granted')
+  $('[data-ping-note]').textContent = !can
+    ? "This browser can't do pings."
+    : p === 'granted' ? 'They come while a desk tab is open.' : p === 'denied' ? 'Pings are blocked in your browser settings.' : ''
+}
+document.addEventListener('click', (e) => {
+  if ((e.target as Element).closest('[data-alerts-again]')) renderAlerts()
+})
+pingBtn.addEventListener('click', async () => {
+  if (!('Notification' in window) || Notification.permission === 'granted') return
+  await Notification.requestPermission()
+  paintPing()
+})
+
 // ───────── fee box ─────────
 async function paintFeeBox() {
   try {
@@ -875,6 +1151,8 @@ $<HTMLAnchorElement>('[data-home]').href = LANDING_URL
 paintWallet()
 render()
 paintFeeBox()
+poll()
+setInterval(poll, 20_000)
 setInterval(() => {
   // keep "time left" honest
   if (view === 'offers' && $$('.tag--blue').length) renderOffers()

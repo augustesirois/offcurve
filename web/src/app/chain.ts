@@ -115,6 +115,8 @@ export function tokenInfo(mint: PublicKey): Promise<TokenInfo | null> {
   if (!p) {
     p = loadTokenInfo(mint)
     infoCache.set(k, p)
+    // a miss may only mean the RPC hasn't seen a brand-new mint yet (or was busy): ask again next time
+    p.then((i) => { if (!i) infoCache.delete(k) }, () => infoCache.delete(k))
   }
   return p
 }

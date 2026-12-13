@@ -24,6 +24,7 @@
         <a href="./#offers" data-tab="offers">Buy</a>
         <a href="./#sell" data-tab="sell">Sell</a>
         <a href="./#mine" data-tab="mine">Yours</a>
+        <a href="./#alerts" data-tab="alerts">Alerts<b class="badge" data-badge hidden></b></a>
         <i class="tabs__ink" aria-hidden="true"></i>
       </nav>
       <div class="bar__right">
@@ -146,6 +147,20 @@
           <p class="lede">Cancel any of them, any time. Nobody else can, and nothing can stop you.</p>
         </div>
         <div class="grid" data-list="mine"></div>
+      </section>
+
+      <!-- ALERTS: sales on your bags -->
+      <section class="view" data-view="alerts" hidden>
+        <div class="head">
+          <p class="mono label"><i></i>Alerts</p>
+          <h1 class="title">What<br /><em>happened.</em></h1>
+          <p class="lede">Every sale on your bags, and everything you did on the desk. Keep a tab open and you get a ping when someone buys.</p>
+        </div>
+        <div class="filters mono">
+          <button class="chip" data-ping>Ping me on a sale</button>
+          <span class="fine" data-ping-note></span>
+        </div>
+        <div class="alerts" data-list="alerts"></div>
       </section>
 
       <!-- ONE OFFER -->

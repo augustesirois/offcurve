@@ -145,6 +145,8 @@ main, .foot { position: relative; z-index: 2; }
 .hero__foot { display: flex; justify-content: space-between; align-items: end; gap: 32px; flex-wrap: wrap; }
 .hero__sub { margin: 0; max-width: 40ch; font-size: clamp(16px, 1.25vw, 19px); line-height: 1.42; }
 .hero__ctas { display: flex; gap: 12px; flex-wrap: wrap; }
+/* the magnet button drifts toward the cursor: keep it above the button next to it */
+[data-magnet] { z-index: 2; }
 .hero__poke { position: fixed; left: 0; top: 0; z-index: 4; color: var(--ink); background: var(--mint); padding: 3px 6px; font-size: 11px; margin: 0; pointer-events: none; white-space: nowrap; }
 
 /* split text pieces */

@@ -165,7 +165,8 @@ function reveal(el: HTMLElement, delay = 0) {
     pixelIn(el, delay)
   } else {
     gsap.fromTo(el, { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: 0.9, delay, ease: 'expo.out' })
-    gsap.fromTo(el, { clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0 0 0% 0)', duration: 0.6, delay, ease: 'steps(6)' })
+    // clear the clip once it's open, or it keeps cutting off anything that moves past the edge (the magnet button)
+    gsap.fromTo(el, { clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0 0 0% 0)', duration: 0.6, delay, ease: 'steps(6)', clearProps: 'clipPath' })
   }
 }
 
@@ -404,8 +405,8 @@ function buildMaster() {
     tl.to(state, { ...vars, duration: Math.max(1, dur) }, Math.max(0, Math.min(max, px)))
 
   const hero: Partial<SceneState> = m
-    ? { x: 0, y: 0.2, scale: 0.95, ring: 1, ascii: 0, field: 1, morph: 0, spin: 0, tilt: 0 }
-    : { x: 0, y: 0.0, scale: 1.3, ring: 1, ascii: 0, field: 1, morph: 0, spin: 0, tilt: 0 }
+    ? { x: 0, y: 0.2, scale: 0.78, ring: 1, ascii: 0, field: 1, morph: 0, spin: 0, tilt: 0 }
+    : { x: 0, y: 0.0, scale: 1.0, ring: 1, ascii: 0, field: 1, morph: 0, spin: 0, tilt: 0 }
   tl.set(state, hero, 0)
 
   const sT = top('.steps')

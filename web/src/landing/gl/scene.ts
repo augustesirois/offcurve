@@ -25,7 +25,7 @@ const TRAIL = 20
 const GLYPHS = ' .:-+x*%#@'
 
 export class Scene {
-  readonly state: SceneState = { morph: 0, x: 0.14, y: 0, scale: 1, ring: 1, ascii: 0, field: 1, intro: 0, spin: 0, tilt: 0 }
+  readonly state: SceneState = { morph: 0, x: 0, y: 0, scale: 1, ring: 1, ascii: 0, field: 1, intro: 0, spin: 0, tilt: 0 }
   private renderer: THREE.WebGLRenderer
   private camera = new THREE.PerspectiveCamera(30, 1, 1, 400)
   private scene = new THREE.Scene()

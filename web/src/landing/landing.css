@@ -139,11 +139,7 @@ main, .foot { position: relative; z-index: 2; }
   display: grid;
   gap: 0.06em;
 }
-/* A paper outline behind the letters keeps the words readable where they cross the
-   blue coin and pixels; on plain paper it doesn't show. Side padding stops the clipped
-   line (for the slide-up intro) from cutting the outline off. */
-.hero__title { -webkit-text-stroke: 0.08em var(--paper); paint-order: stroke fill; }
-.hero__line { display: block; padding-inline: 0.06em; margin-inline: -0.06em; }
+.hero__line { display: block; }
 .hero__line--b { justify-self: end; }
 .hero__line em { font-style: normal; position: relative; color: var(--blue); }
 .hero__foot { display: flex; justify-content: space-between; align-items: end; gap: 32px; flex-wrap: wrap; }

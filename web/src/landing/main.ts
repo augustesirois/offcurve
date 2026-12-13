@@ -405,7 +405,7 @@ function buildMaster() {
 
   const hero: Partial<SceneState> = m
     ? { x: 0, y: 0.2, scale: 0.95, ring: 1, ascii: 0, field: 1, morph: 0, spin: 0, tilt: 0 }
-    : { x: 0.12, y: 0.0, scale: 1.3, ring: 1, ascii: 0, field: 1, morph: 0, spin: 0, tilt: 0 }
+    : { x: 0, y: 0.0, scale: 1.3, ring: 1, ascii: 0, field: 1, morph: 0, spin: 0, tilt: 0 }
   tl.set(state, hero, 0)
 
   const sT = top('.steps')

@@ -40,6 +40,11 @@ function rpcProxy(upstream: string | undefined): Plugin {
   }
 }
 
+/** Link previews need full addresses: __SITE__ in the HTML becomes SITE_URL (e.g. https://example.com), or '' locally. */
+function siteUrl(url: string): Plugin {
+  return { name: 'site-url', transformIndexHtml: (html) => html.replaceAll('__SITE__', url.replace(/\/$/, '')) }
+}
+
 export default defineConfig(({ mode }) => ({
   build: {
     target: 'es2022',
@@ -51,5 +56,5 @@ export default defineConfig(({ mode }) => ({
   define: { 'process.env': {} },
   server: { port: 5195, strictPort: true },
   // '' = also load variables without the VITE_ prefix; those stay on the server and never reach the bundle
-  plugins: [rpcProxy(loadEnv(mode, root, '').HELIUS_RPC_URL)],
+  plugins: [rpcProxy(loadEnv(mode, root, '').HELIUS_RPC_URL), siteUrl(loadEnv(mode, root, '').SITE_URL ?? '')],
 }))

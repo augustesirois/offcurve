@@ -95,11 +95,16 @@ function tokenPic(mint: PublicKey): string {
 // ───────── motion ─────────
 // Things glide in smoothly. The pixel feel comes from a quick flicker as they appear,
 // not from moving in jumps: a stepped move looks like a slow computer.
+// Big headlines don't flicker; they just fade in.
 const flicker = (p: number) => (p < 0.25 ? 0 : p < 0.5 ? 1 : p < 0.75 ? 0.35 : 1)
+const HEADLINE = '.title, .offer__title'
 function enter(targets: Element[], y = 14, stagger = 0.05) {
   if (reduced || !targets.length) return
   gsap.fromTo(targets, { y }, { y: 0, duration: 0.8, ease: 'expo.out', stagger, overwrite: 'auto' })
-  gsap.fromTo(targets, { opacity: 0 }, { opacity: 1, duration: 0.24, ease: flicker, stagger, overwrite: 'auto' })
+  targets.forEach((t, i) => {
+    const big = t.matches(HEADLINE)
+    gsap.fromTo(t, { opacity: 0 }, { opacity: 1, duration: big ? 0.5 : 0.24, ease: big ? 'power2.out' : flicker, delay: i * stagger, overwrite: 'auto' })
+  })
 }
 
 // ───────── toast & burst ─────────

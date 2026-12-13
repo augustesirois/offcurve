@@ -38,9 +38,25 @@ function fmtUnits(v: bigint, dec: number, maxFrac = 4): string {
 }
 const sol = (l: bigint, maxFrac = 4) => fmtUnits(l, 9, maxFrac)
 
+/**
+ * Commas: "1,000,000" or "1,000.5" group thousands; a single comma with other than three digits after it is
+ * a decimal comma ("0,5" is 0.5). "1,500" could be either, so it is refused (see `commaAmbiguous`), never guessed:
+ * reading a decimal comma as a thousands separator would ask ten or a thousand times the price.
+ */
+function normalize(s: string): string | null {
+  const t = s.trim().replace(/[_\s]/g, '')
+  if (!t.includes(',')) return t
+  if (t.includes('.')) return /^\d{1,3}(,\d{3})+(\.\d*)?$/.test(t) ? t.replace(/,/g, '') : null
+  if (/^\d{1,3}(,\d{3}){2,}$/.test(t)) return t.replace(/,/g, '')
+  if (/^\d*,\d+$/.test(t) && !/^\d{1,3},\d{3}$/.test(t)) return t.replace(',', '.')
+  return null
+}
+const commaAmbiguous = (s: string) => /^\s*\d{1,3},\d{3}\s*$/.test(s)
+
 /** A typed number → base units, or null if it isn't one (or has more decimals than the token). */
 function parseUnits(s: string, dec: number): bigint | null {
-  const t = s.trim().replace(/[,_\s]/g, '')
+  const t = normalize(s)
+  if (t === null) return null
   if (!/^\d*\.?\d*$/.test(t) || t === '' || t === '.') return null
   const [i, f = ''] = t.split('.')
   if (f.length > dec) return null
@@ -211,7 +227,9 @@ function paintWallet() {
 
 async function refreshBalance() {
   const pk = wallets.publicKey
-  balance = pk ? BigInt(await conn.getBalance(pk).catch(() => 0)) : null
+  const b = pk ? await conn.getBalance(pk).then(BigInt, () => null) : null
+  if (!wallets.publicKey?.equals(pk ?? PublicKey.default)) return // switched while it loaded
+  balance = b
   paintWallet()
 }
 
@@ -258,11 +276,18 @@ function openWallets() {
 walletBtn.addEventListener('click', openWallets)
 $('[data-close]', modal).addEventListener('click', () => modal.close())
 modal.addEventListener('click', (e) => { if (e.target === modal) modal.close() })
+// fires on every wallet list change too, not only an account switch: forget wallet A only when it really changes
+let walletKey = wallets.publicKey?.toBase58() ?? ''
 wallets.onChange(() => {
-  heard = null
-  alertsFor = ''
-  watchingSince = Math.floor(Date.now() / 1000) - 5
-  poll()
+  const k = wallets.publicKey?.toBase58() ?? ''
+  if (k !== walletKey) {
+    walletKey = k
+    heard = null
+    alertsFor = ''
+    watchingSince = Math.floor(Date.now() / 1000) - 5
+    resetSell()
+    poll()
+  }
   paintWallet()
   refreshBalance()
   render()
@@ -405,7 +430,8 @@ async function paintCards(el: HTMLElement, list: Offer[], empty: string, cta?: s
   el.innerHTML = list.map((o, i) => card(o, infos[i], cta)).join('')
   if (!reduced) {
     enter($$('.card', el), 18, 0.04)
-    gsap.from($$('.stamp', el), { scale: 2.2, opacity: 0, duration: 0.5, ease: 'back.out(2)', delay: 0.35, stagger: 0.06 })
+    const stamps = $$('.stamp', el)
+    if (stamps.length) gsap.from(stamps, { scale: 2.2, opacity: 0, duration: 0.5, ease: 'back.out(2)', delay: 0.35, stagger: 0.06 })
   }
 }
 
@@ -479,6 +505,21 @@ const sellState: { token: TokenInfo | null; have: bigint | null; exp: number; pr
 const inp = (n: string) => form.elements.namedItem(n) as HTMLInputElement
 let heldFor = ''
 
+/** A clean Sell form: after an offer is made, and when the wallet changes (so B never sees A's token or balance). */
+function resetSell() {
+  form.reset()
+  sellState.token = null
+  sellState.have = null
+  sellState.held = []
+  heldFor = ''
+  $('[data-sym]').textContent = 'tokens'
+  $('[data-have]').textContent = ''
+  $('[data-err]').textContent = ''
+  $$('.is-bad', form).forEach((e) => e.classList.remove('is-bad'))
+  markToken()
+  paintTicket()
+}
+
 async function renderSell() {
   const me = wallets.publicKey
   const box = $('[data-tokens]')
@@ -499,9 +540,11 @@ async function renderSell() {
   box.innerHTML = '<div class="skeleton" style="height:56px"></div><div class="skeleton" style="height:56px"></div>'
   try {
     const held = await holdings(me)
+    if (wallets.publicKey?.toBase58() !== me.toBase58()) return // switched while it loaded
     heldFor = me.toBase58()
     sellState.held = held
     const infos = await Promise.all(held.slice(0, 12).map((h) => tokenInfo(h.mint).catch(() => null)))
+    if (wallets.publicKey?.toBase58() !== me.toBase58()) return
     if (!held.length) {
       box.innerHTML = '<p class="muted">No tokens in this wallet on devnet. Mint some test ones below.</p>'
     } else {
@@ -633,9 +676,11 @@ form.addEventListener('submit', async (e) => {
   }
   if (!wallets.publicKey) return openWallets()
   if (!t) return void (err.textContent = 'Pick a token first.')
+  if (commaAmbiguous(inp('amount').value)) return bad('amount', 'Use a dot for decimals: 1.5, or 1500 for fifteen hundred.')
   if (!amount || amount <= 0n) return bad('amount', 'How many tokens? A number above zero.')
   if (sellState.have !== null && amount > sellState.have) return bad('amount', `You only have ${fmtUnits(sellState.have, t.decimals)}.`)
   if (amount >= 1n << 64n) return bad('amount', "That's more than the desk can count.")
+  if (commaAmbiguous(inp('price').value)) return bad('price', 'Use a dot for decimals: 1.5, or 1500 for fifteen hundred.')
   if (!price || price <= 0n) return bad('price', 'What do you want for it? A price above zero.')
   if (price >= 1n << 64n) return bad('price', "That's more SOL than exists.")
   if (takerBad) return bad('taker', "That isn't a wallet address.")
@@ -655,9 +700,7 @@ form.addEventListener('submit', async (e) => {
   if (sig && offerKey) {
     burst(btn)
     offers = null
-    heldFor = ''
-    form.reset()
-    sellState.token = null
+    resetSell()
     history.pushState(null, '', `?o=${(offerKey as PublicKey).toBase58()}&new=1`)
     render()
     scrollTo({ top: 0 })
@@ -684,7 +727,12 @@ $('[data-testmint]').addEventListener('click', async (e) => {
 /** A message to show once, at the top of the offer's side column, on its next paint. */
 let flash: { key: string; html: string } | null = null
 
+/** Each renderOffer call takes a number; a slower, older call that finishes later paints nothing. */
+let offerGen = 0
+
 async function renderOffer() {
+  const gen = ++offerGen
+  const stale = () => gen !== offerGen
   const box = $('[data-offer]')
   const q = new URLSearchParams(location.search)
   let key: PublicKey
@@ -694,16 +742,26 @@ async function renderOffer() {
   }
   const fresh = q.get('new') === '1'
   if (!flash) box.innerHTML = '<div class="skeleton" style="height:420px"></div><div class="skeleton" style="height:420px"></div>'
-  let o: Offer | null
-  try { o = await fetchOffer(key) } catch (e) {
+  let o: Offer | null = null
+  try {
+    // a brand-new offer may not be visible on every RPC node yet: ask a few times before calling it gone
+    for (let i = 0; i < (fresh ? 6 : 1) && !o; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 1500))
+      if (stale()) return
+      o = await fetchOffer(key)
+    }
+  } catch (e) {
+    if (stale()) return
     box.innerHTML = `<div class="empty"><h3>Can't reach devnet.</h3><p>${esc(explain(e))}</p></div>`
     return
   }
+  if (stale()) return
   if (!o) {
     flash = null
-    return paintGone(box, key)
+    return paintGone(box, key, stale)
   }
   const [info, vault] = await Promise.all([tokenInfo(o.mint).catch(() => null), conn.getBalance(o.vault).catch(() => 0)])
+  if (stale()) return
   paintOffer(box, o, info, fresh, vault)
 }
 
@@ -951,14 +1009,16 @@ async function fillHistory(box: HTMLElement, key: PublicKey, dec: number, outNow
 }
 
 /** A closed offer: say how it ended, from its history. */
-async function paintGone(box: HTMLElement, key: PublicKey) {
+async function paintGone(box: HTMLElement, key: PublicKey, stale: () => boolean) {
   let evs: Ev[] = []
   try { evs = await offerEvents(key, false) } catch { /* the plain message below */ }
+  if (stale()) return
   if (!evs.length) {
     box.innerHTML = `<div class="empty"><h3>This one's gone.</h3><p>Sold out, or the seller took it back. Either way, it's closed.</p><a class="btn" href="./#offers">See open offers <span class="btn__arrow">↗</span></a></div>`
     return
   }
   const info = await tokenInfo(new PublicKey(evs[0].mint)).catch(() => null)
+  if (stale()) return
   const dec = info?.decimals ?? 0
   const sym = esc(info?.symbol ?? short(evs[0].mint))
   const make = evs.find((e) => e.kind === 'make')
@@ -992,6 +1052,7 @@ async function loadAlerts(): Promise<Ev[]> {
   if (!me) return []
   const k = me.toBase58()
   const [evs, all] = await Promise.all([eventsFor(me, 30), loadOffers().catch(() => [] as Offer[])])
+  if (wallets.publicKey?.toBase58() !== k) return alertsFor === k ? alertEvs : [] // switched while it loaded
   const outNow = new Set(all.filter(soldOut).map((o) => o.key.toBase58()))
   alertEvs = markSoldOut(evs.filter((e) => e.seller === k || e.buyer === k), outNow)
   alertsFor = k
@@ -1035,7 +1096,7 @@ async function renderAlerts() {
   if (alertsFor !== k) el.innerHTML = '<div class="skeleton" style="height:76px"></div>'.repeat(3)
   try {
     const evs = await loadAlerts()
-    if (view !== 'alerts') return
+    if (view !== 'alerts' || wallets.publicKey?.toBase58() !== k) return
     const seen = Number(localStorage.getItem(seenKey(k)) ?? 0)
     const openOut = new Set((offers ?? []).filter(soldOut).map((o) => o.key.toBase58()))
     el.innerHTML = evs.length
@@ -1046,7 +1107,7 @@ async function renderAlerts() {
     paintBadge()
   } catch (e) {
     el.innerHTML = e instanceof NoHistory
-      ? `<div class="empty"><h3>Busy. Try again in a minute.</h3><p>Alerts read your wallet's transactions, and the public devnet RPC only lets a web page read a few a minute.</p><button class="btn btn--ghost" data-alerts-again>Try again</button></div>`
+      ? `<div class="empty"><h3>Busy. Try again in a minute.</h3><p>Alerts read your wallet's transactions, and the RPC is turning reads away for a moment.</p><button class="btn btn--ghost" data-alerts-again>Try again</button></div>`
       : `<div class="empty"><h3>Can't reach devnet.</h3><p>${esc(explain(e))}</p></div>`
   }
 }

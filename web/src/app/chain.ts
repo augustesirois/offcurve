@@ -325,7 +325,7 @@ export function explain(e: unknown): string {
   const logs = (e as { logs?: string[] })?.logs ?? []
   const all = text + '\n' + logs.join('\n')
   if (/User rejected|rejected the request|denied|cancell?ed/i.test(all)) return 'You cancelled it in your wallet.'
-  if (/AccountNotFound/.test(all)) return 'Your wallet has no devnet SOL yet. Get some free at faucet.solana.com.'
+  if (/AccountNotFound|InvalidAccountForFee/.test(all)) return 'Your wallet has no devnet SOL yet. Get some free at faucet.solana.com.'
   if (/insufficient lamports|InsufficientFundsForFee|insufficient funds for fee/i.test(all)) return 'Not enough SOL for this.'
   if (/InsufficientFundsForRent/i.test(all)) return 'An account would end up below its rent.'
   const failed = logs.find((l) => / failed: /.test(l))

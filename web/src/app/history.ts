@@ -29,7 +29,9 @@ export interface Ev {
 }
 
 // Transactions never change once confirmed, so what we read is kept, in memory and in the browser.
-const STORE = 'offcurve.tx.v1'
+// v1 could hold soldOut marks worked out for one view and wrong in another: drop it
+const STORE = 'offcurve.tx.v2'
+try { localStorage.removeItem('offcurve.tx.v1') } catch { /* private mode */ }
 const cache = new Map<string, Ev[]>(load())
 function load(): [string, Ev[]][] {
   try { return JSON.parse(localStorage.getItem(STORE) ?? '[]') } catch { return [] }
@@ -38,7 +40,8 @@ let saveTimer = 0
 function save() {
   clearTimeout(saveTimer)
   saveTimer = window.setTimeout(() => {
-    const all = [...cache.entries()]
+    // only what the chain says: soldOut depends on which events a view looked at, so it is never stored
+    const all = [...cache.entries()].map(([k, evs]) => [k, evs.map(({ soldOut: _, ...e }) => e)] as const)
     try { localStorage.setItem(STORE, JSON.stringify(all.slice(-600))) } catch { /* full: memory still works */ }
   }, 300)
 }
@@ -115,7 +118,9 @@ export const chrono = (evs: Ev[]) => [...evs].reverse().sort((x, y) => x.time - 
  * Mark the take that bought the last token. Walks each offer from its make; where the make is out of
  * reach, `soldOutNow` (offers known to have nothing left) marks that offer's latest take instead.
  */
-export function markSoldOut(evs: Ev[], soldOutNow: Set<string> = new Set()): Ev[] {
+export function markSoldOut(given: Ev[], soldOutNow: Set<string> = new Set()): Ev[] {
+  // copies: the events are shared with the cache and other views, so marks made here must not leak into them
+  const evs = given.map((e) => ({ ...e, soldOut: false }))
   const byOffer = new Map<string, Ev[]>()
   for (const e of evs) byOffer.set(e.offer, [...(byOffer.get(e.offer) ?? []), e])
   for (const [offer, list] of byOffer) {

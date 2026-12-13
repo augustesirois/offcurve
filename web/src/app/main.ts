@@ -293,7 +293,8 @@ document.addEventListener('click', (e) => {
   const u = new URL(a.href, location.href)
   if (u.origin !== location.origin || u.pathname !== location.pathname) return
   e.preventDefault()
-  history.pushState(null, '', u.search + u.hash || location.pathname)
+  // the full path: a bare "#sell" here would keep an offer page's ?o= and land back on the offer
+  history.pushState(null, '', u.pathname + u.search + u.hash)
   render()
   scrollTo({ top: 0 })
 })
@@ -355,9 +356,9 @@ function card(o: Offer, info: TokenInfo | null, cta = 'Open offer') {
   return `
   <a class="card" href="?o=${o.key.toBase58()}">
     <div class="card__top">
-      <div style="display:flex;gap:10px;align-items:center;min-width:0">
+      <div class="card__id">
         <img class="tok__pic" src="${tokenPic(o.mint)}" alt="" />
-        <div class="card__sym">$${esc(sym)}</div>
+        <div class="card__sym" title="$${esc(sym)}">$${esc(sym)}</div>
       </div>
       <div class="card__tags mono">${tags(o)}</div>
     </div>
@@ -400,7 +401,7 @@ async function renderOffers(force = false) {
       <div class="empty">
         <h3>${filter === 'me' ? 'Nothing for you yet.' : 'Quiet desk.'}</h3>
         <p>${filter === 'me' ? 'When someone makes a private offer for your wallet, it shows up here.' : 'No open offers right now. Be the first: lock a bag, share the link, see who bites.'}</p>
-        <a class="btn" href="#sell">Make an offer <span class="btn__arrow">↗</span></a>
+        <a class="btn" href="./#sell">Make an offer <span class="btn__arrow">↗</span></a>
       </div>`)
   } catch (e) {
     el.innerHTML = `<div class="empty"><h3>Can't reach devnet.</h3><p>${esc(explain(e))}</p><button class="btn btn--ghost" data-refresh>Try again</button></div>`
@@ -435,7 +436,7 @@ async function renderMine(force = false) {
       <div class="empty">
         <h3>No bags on the desk.</h3>
         <p>Make an offer and it shows up here. You can take it back whenever you like.</p>
-        <a class="btn" href="#sell">Make an offer <span class="btn__arrow">↗</span></a>
+        <a class="btn" href="./#sell">Make an offer <span class="btn__arrow">↗</span></a>
       </div>`, 'Manage')
   } catch (e) {
     el.innerHTML = `<div class="empty"><h3>Can't reach devnet.</h3><p>${esc(explain(e))}</p></div>`
@@ -658,7 +659,7 @@ async function renderOffer() {
   const q = new URLSearchParams(location.search)
   let key: PublicKey
   try { key = new PublicKey(q.get('o')!) } catch {
-    box.innerHTML = `<div class="empty"><h3>That link is broken.</h3><p>The offer address in it isn't valid.</p><a class="btn" href="#offers">See open offers</a></div>`
+    box.innerHTML = `<div class="empty"><h3>That link is broken.</h3><p>The offer address in it isn't valid.</p><a class="btn" href="./#offers">See open offers</a></div>`
     return
   }
   const fresh = q.get('new') === '1'
@@ -669,12 +670,12 @@ async function renderOffer() {
     return
   }
   if (!o && flash?.key === key.toBase58()) {
-    box.innerHTML = `<div class="empty"><h3>Sold out.</h3><p>You got the last of it.</p>${flash.html}<a class="btn" href="#offers">See open offers <span class="btn__arrow">↗</span></a></div>`
+    box.innerHTML = `<div class="empty"><h3>Sold out.</h3><p>You got the last of it.</p>${flash.html}<a class="btn" href="./#offers">See open offers <span class="btn__arrow">↗</span></a></div>`
     flash = null
     return
   }
   if (!o) {
-    box.innerHTML = `<div class="empty"><h3>This one's gone.</h3><p>Sold out, or the seller took it back. Either way, it's closed.</p><a class="btn" href="#offers">See open offers <span class="btn__arrow">↗</span></a></div>`
+    box.innerHTML = `<div class="empty"><h3>This one's gone.</h3><p>Sold out, or the seller took it back. Either way, it's closed.</p><a class="btn" href="./#offers">See open offers <span class="btn__arrow">↗</span></a></div>`
     return
   }
   const [info, vault] = await Promise.all([tokenInfo(o.mint).catch(() => null), conn.getBalance(o.vault).catch(() => 0)])
@@ -784,7 +785,7 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
       burst(btn)
       offers = null
       heldFor = ''
-      box.innerHTML = `<div class="empty"><h3>Back in your wallet.</h3><p>${fmtUnits(left, dec)} $${esc(sym)} and the rent came home. <a href="${explorer('tx', sig)}" target="_blank" rel="noopener">See it ↗</a></p><a class="btn" href="#sell">Make another <span class="btn__arrow">↗</span></a></div>`
+      box.innerHTML = `<div class="empty"><h3>Back in your wallet.</h3><p>${fmtUnits(left, dec)} $${esc(sym)} and the rent came home. <a href="${explorer('tx', sig)}" target="_blank" rel="noopener">See it ↗</a></p><a class="btn" href="./#sell">Make another <span class="btn__arrow">↗</span></a></div>`
     }
   })
 

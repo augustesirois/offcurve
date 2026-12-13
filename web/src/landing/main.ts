@@ -44,7 +44,7 @@ function scramble(el: HTMLElement, text: string, vars: gsap.TweenVars = {}, scr:
 // ───────── links ─────────
 $$<HTMLAnchorElement>('[data-app-link]').forEach((a) => (a.href = APP_URL))
 const appHost = new URL(APP_URL, location.href).host
-$('[data-link-demo]').textContent = `${appHost}/o/7xQ2…k9Fd`
+$('[data-link-demo]').textContent = `${appHost}/?o=7xQ2…k9Fd`
 if (REPO_URL) {
   const r = $<HTMLAnchorElement>('[data-repo-link]')
   r.href = REPO_URL

@@ -8,6 +8,6 @@ export const RPC_URL: string = import.meta.env.VITE_RPC_URL ?? new URL('/api/rpc
 export const APP_URL: string = import.meta.env.VITE_APP_URL ?? '/app/'
 // The landing page, from the app. In production this is the bare domain.
 export const LANDING_URL: string = import.meta.env.VITE_LANDING_URL ?? '/'
-// The public repo, once it exists.
-export const REPO_URL: string = import.meta.env.VITE_REPO_URL ?? ''
+// The public repo: the program, the proofs and this site.
+export const REPO_URL: string = import.meta.env.VITE_REPO_URL ?? 'https://github.com/augustesirois/offcurve'
 export const BRAND = 'offcurve'

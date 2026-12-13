@@ -338,7 +338,8 @@ main, .foot { position: relative; z-index: 2; }
 @media (max-width: 900px) {
   .nav { grid-template-columns: 1fr auto; }
   .nav__status, .barcode, .nav__tag { display: none; }
-  .hud__tl { display: none; }
+  /* on narrow screens the corners sit on top of the text; they are decoration, so they go */
+  .hud__tl, .hud__bl, .hud__br { display: none; }
   .hero { padding-top: 92px; }
   .hero__eyebrow { margin: 0; text-align: left; }
   .hero__title { align-self: end; margin-bottom: 26px; font-size: clamp(46px, 14vw, 80px); }

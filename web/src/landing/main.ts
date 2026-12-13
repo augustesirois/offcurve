@@ -333,12 +333,22 @@ function setupNav() {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       jsonrpc: '2.0', id: 1, method: 'getProgramAccounts',
-      params: [PROGRAM_ID, { encoding: 'base64', dataSlice: { offset: 0, length: 0 }, filters: [{ dataSize: 168 }] }],
+      // open offers only (status byte = 1), and just amount and sold (offsets 136 and 152): a sold-out offer
+      // stays open until its seller closes it, and the desk doesn't count those as open either
+      params: [PROGRAM_ID, {
+        encoding: 'base64', dataSlice: { offset: 136, length: 24 },
+        filters: [{ dataSize: 168 }, { memcmp: { offset: 0, bytes: '2' } }],
+      }],
     }),
   })
     .then((r) => r.json())
     .then((j) => {
-      const n = Array.isArray(j.result) ? j.result.length : null
+      if (!Array.isArray(j.result)) return
+      const n = j.result.filter((a: { account: { data: [string, string] } }) => {
+        const d = Uint8Array.from(atob(a.account.data[0]), (c) => c.charCodeAt(0))
+        const v = new DataView(d.buffer)
+        return v.getBigUint64(16, true) < v.getBigUint64(0, true) // sold < amount
+      }).length
       if (!n) return
       const el = $('[data-offers]')
       scramble(el, `· ${n} open offer${n === 1 ? '' : 's'}`, { duration: 0.8 })
@@ -392,8 +402,9 @@ function setupSteps() {
   ScrollTrigger.create({
     trigger: '.steps', start: 'top top', end: 'bottom bottom',
     onUpdate: (s) => show(Math.min(3, Math.floor(s.progress * 4))),
-    onEnter: () => show(0),
-    onEnterBack: () => show(Math.min(3, current < 0 ? 3 : current)),
+    // a jump into the middle (reload, scrollbar drag, End key) lands on the step for that spot, not on 01
+    onEnter: (s) => show(Math.min(3, Math.floor(s.progress * 4))),
+    onEnterBack: (s) => show(Math.min(3, Math.floor(s.progress * 4))),
   })
   show(0)
 
@@ -456,13 +467,13 @@ function buildMaster() {
   at(rT - vh * 0.4, vh * 0.5, m ? { y: 0.62, scale: 0.3, ascii: 1, ring: 0 } : { x: 0.43, y: -0.36, scale: 0.3, ascii: 1, ring: 0 })
 
   const fT = top('.fee')
-  at(fT - vh * 0.6, vh * 0.6, m ? { x: 0, y: 0.28, scale: 0.55, morph: 6, ascii: 0.15, ring: 0.3 } : { x: -0.3, y: -0.04, scale: 0.8, morph: 6, ascii: 0.15, ring: 0.6, spin: 1.5 })
+  at(fT - vh * 0.6, vh * 0.6, m ? { x: 0, y: -0.26, scale: 0.42, morph: 6, ascii: 0.15, ring: 0.3 } : { x: -0.3, y: -0.04, scale: 0.8, morph: 6, ascii: 0.15, ring: 0.6, spin: 1.5 })
 
   const qT = top('.faq')
   at(qT - vh * 0.5, vh * 0.5, m ? { y: 0.62, scale: 0.3, ascii: 1, ring: 0 } : { x: 0.38, y: 0.18, scale: 0.5, ascii: 0.55, ring: 0.2 })
 
   const nT = top('.end')
-  at(nT - vh * 0.8, vh * 0.8, { x: 0, y: m ? 0.02 : -0.04, scale: m ? 0.85 : 1.1, ascii: 0, ring: 1, field: 1, spin: 2 })
+  at(nT - vh * 0.8, vh * 0.8, { x: 0, y: m ? 0.3 : -0.04, scale: m ? 0.5 : 1.1, ascii: 0, ring: 1, field: 1, spin: 2 })
   tl.set({}, {}, max)
 
   master = tl
@@ -539,19 +550,24 @@ function setupScroll() {
     t = window.setTimeout(() => { ScrollTrigger.refresh(); buildMaster() }, 200)
   })
   document.fonts?.ready.then(() => { ScrollTrigger.refresh(); buildMaster() })
-  // corner bits that only make sense in the hero fade once you scroll
-  gsap.to('.hero__poke, .hud__tl, .mint--a, .mint--c', {
-    autoAlpha: 0, ease: 'steps(4)',
-    scrollTrigger: { trigger: '.hero', start: 'top top', end: '40% top', scrub: true },
-  })
-  gsap.to('.mint--a, .mint--c', {
-    autoAlpha: 1, ease: 'steps(4)', immediateRender: false,
-    scrollTrigger: { trigger: '.end', start: 'top 60%', end: 'top 20%', scrub: true },
-  })
-  // the corners step aside for the footer
-  gsap.to('.hud__bl, .hud__br', {
-    autoAlpha: 0, ease: 'steps(3)',
-    scrollTrigger: { trigger: '.foot', start: 'top bottom', end: 'top 85%', scrub: true },
+  // Corner bits fade with the scroll. Made only once the intro has faded them in: made earlier, they would
+  // take the intro's starting opacity (0) as theirs and keep everything hidden. Start and end are explicit.
+  gsap.delayedCall(reduce ? 0 : 2.5, () => {
+    // the ones that only make sense in the hero
+    gsap.fromTo('.hero__poke, .hud__tl, .mint--a, .mint--c', { autoAlpha: 1 }, {
+      autoAlpha: 0, ease: 'steps(4)', immediateRender: false,
+      scrollTrigger: { trigger: '.hero', start: 'top top', end: '40% top', scrub: true },
+    })
+    gsap.fromTo('.mint--a, .mint--c', { autoAlpha: 0 }, {
+      autoAlpha: 1, ease: 'steps(4)', immediateRender: false,
+      scrollTrigger: { trigger: '.end', start: 'top 60%', end: 'top 20%', scrub: true },
+    })
+    // the corners step aside for the footer
+    gsap.fromTo('.hud__bl, .hud__br', { autoAlpha: 1 }, {
+      autoAlpha: 0, ease: 'steps(3)', immediateRender: false,
+      scrollTrigger: { trigger: '.foot', start: 'top bottom', end: 'top 85%', scrub: true },
+    })
+    ScrollTrigger.refresh()
   })
   // the hint sits at the object's lower right
   const poke = $('.hero__poke')

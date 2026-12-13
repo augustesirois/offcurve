@@ -1,6 +1,6 @@
 import { getWallets } from '@wallet-standard/app'
 import type { Wallet, WalletAccount } from '@wallet-standard/base'
-import { PublicKey, Transaction, type Keypair } from '@solana/web3.js'
+import { PublicKey, Transaction, VersionedTransaction, type Keypair } from '@solana/web3.js'
 import { conn } from './chain'
 
 // Wallets that follow the Wallet Standard (Phantom, Solflare, Backpack and others) show up here by themselves.
@@ -22,6 +22,7 @@ class Wallets {
   account: WalletAccount | null = null
   private listeners = new Set<Listener>()
   private off: (() => void) | null = null
+  private lastHash = ""
 
   constructor() {
     const api = getWallets()
@@ -91,12 +92,21 @@ class Wallets {
     if (!this.wallet || !this.account) throw new Error('Connect a wallet first.')
     const payer = new PublicKey(this.account.address)
     onStage?.('Preparing')
-    const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed')
+    // Two identical calls under one blockhash (buy the same amount twice in a row) make byte-identical
+    // transactions, and the second is dropped as AlreadyProcessed. Wait for a fresh blockhash instead.
+    let { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed')
+    for (let i = 0; blockhash === this.lastHash && i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 400))
+      ;({ blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed'))
+    }
+    this.lastHash = blockhash
     tx.recentBlockhash = blockhash
     tx.feePayer = payer
     if (extra.length) tx.partialSign(...extra)
     // catch the program's refusal before bothering the wallet
-    const sim = await conn.simulateTransaction(tx).catch(() => null)
+    // simulate the exact message the wallet will sign (a legacy Transaction would be re-simulated under
+    // web3.js's cached blockhash, which can be the previous identical buy's: AlreadyProcessed)
+    const sim = await conn.simulateTransaction(new VersionedTransaction(tx.compileMessage())).catch(() => null)
     const err = sim && 'value' in sim ? sim.value.err : null
     if (err) throw Object.assign(new Error(JSON.stringify(err)), { logs: sim?.value.logs ?? [] })
     onStage?.('Sign in your wallet')
@@ -107,13 +117,23 @@ class Wallets {
     onStage?.('Sending')
     const sig = await conn.sendRawTransaction(out.signedTransaction, { skipPreflight: false, maxRetries: 3 })
     onStage?.('Confirming')
-    for (;;) {
-      const st = await conn.getSignatureStatuses([sig])
-      const s = st.value[0]
+    // Landed? A busy RPC doesn't end the wait, and before calling it expired we look once more, so a
+    // transaction that landed is never reported as failed (which would invite a second, duplicate buy).
+    const landed = async () => {
+      const s = (await conn.getSignatureStatuses([sig], { searchTransactionHistory: true })).value[0]
       if (s?.err) throw Object.assign(new Error(JSON.stringify(s.err)), { logs: [] })
-      if (s && (s.confirmationStatus === 'confirmed' || s.confirmationStatus === 'finalized')) return sig
-      const h = await conn.getBlockHeight('confirmed')
-      if (h > lastValidBlockHeight) throw new Error('blockhash expired')
+      return !!s && (s.confirmationStatus === 'confirmed' || s.confirmationStatus === 'finalized')
+    }
+    for (;;) {
+      try {
+        if (await landed()) return sig
+        if ((await conn.getBlockHeight('confirmed')) > lastValidBlockHeight) {
+          if (await landed()) return sig
+          throw new Error('blockhash expired')
+        }
+      } catch (e) {
+        if (e instanceof Error && (e.message === 'blockhash expired' || 'logs' in e)) throw e
+      }
       await new Promise((r) => setTimeout(r, 900))
     }
   }

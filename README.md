@@ -283,6 +283,22 @@ cd devnet && npm install
 OTC_KEYS=<folder with funder.json, program.json, feebox.json> node run.mjs 100 7
 ```
 
+## The web page
+
+[web/](web) holds two pages: a landing page (`index.html`) and the desk itself (`app/index.html`). The desk
+lists open offers, makes offers, buys all or part of one, cancels, and sweeps the fee box, with any wallet
+that follows the Wallet Standard. Each transaction is simulated before the wallet is asked to sign. On devnet
+it can also mint a test token to try things with.
+
+```bash
+cd web && npm install
+npm run dev     # http://localhost:5195, the desk at /app/
+npm run build   # static files in web/dist
+```
+
+Optional settings at build time: `VITE_RPC_URL` (the devnet RPC by default), `VITE_APP_URL` (where the
+landing's buttons go, `/app/` by default), `VITE_LANDING_URL` and `VITE_REPO_URL`.
+
 ## Building
 
 Install [elan](https://github.com/leanprover/elan), then run:

@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>offcurve · the desk</title>
+    <meta name="description" content="Sell your memecoins at your price, off the curve. Buy a slice of someone's bag at theirs." />
+    <meta name="theme-color" content="#edebe5" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <div class="grain" aria-hidden="true"></div>
+    <canvas class="burst" aria-hidden="true"></canvas>
+
+    <header class="bar">
+      <a class="bar__logo" href="#offers" aria-label="offcurve desk">
+        <svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true" shape-rendering="crispEdges">
+          <path fill="#2a22ff" d="M4 0h8v2H4zM2 2h2v2H2zM12 2h2v2h-2zM0 4h2v8H0zM14 4h2v8h-2zM2 12h2v2H2zM12 12h2v2h-2zM4 14h8v2H4z" />
+          <path fill="#19f5a6" d="M6 6h4v4H6z" />
+        </svg>
+        <span>offcurve</span><span class="bar__sub mono">desk ///</span>
+      </a>
+      <nav class="tabs mono" aria-label="Desk sections">
+        <a href="#offers" data-tab="offers">Buy</a>
+        <a href="#sell" data-tab="sell">Sell</a>
+        <a href="#mine" data-tab="mine">Yours</a>
+        <i class="tabs__ink" aria-hidden="true"></i>
+      </nav>
+      <div class="bar__right">
+        <span class="net mono"><i></i>Devnet</span>
+        <button class="btn btn--sm wallet-btn" data-wallet>Connect wallet</button>
+      </div>
+    </header>
+
+    <main class="main">
+      <!-- BUY: the open offers -->
+      <section class="view" data-view="offers" hidden>
+        <div class="head">
+          <p class="mono label"><i></i>Open offers <span data-count></span></p>
+          <h1 class="title">Bags for sale.<br /><em>Fixed prices.</em></h1>
+          <p class="lede">Every offer is a price someone picked and tokens already locked. Take all of it or a slice. No curve, no slippage.</p>
+        </div>
+        <div class="filters mono" role="group" aria-label="Filter offers">
+          <button class="chip is-on" data-filter="all">All</button>
+          <button class="chip" data-filter="public">Open to anyone</button>
+          <button class="chip" data-filter="me">For me</button>
+          <button class="chip chip--ghost" data-refresh>↻ Refresh</button>
+        </div>
+        <div class="grid" data-list="offers"></div>
+      </section>
+
+      <!-- SELL: make an offer -->
+      <section class="view" data-view="sell" hidden>
+        <div class="head">
+          <p class="mono label"><i></i>Make an offer</p>
+          <h1 class="title">Name your<br /><em>price.</em></h1>
+          <p class="lede">Your tokens go into a vault only the program controls. You can take them back any time.</p>
+        </div>
+        <div class="sell">
+          <form class="form" data-form="sell" autocomplete="off">
+            <fieldset class="field">
+              <legend class="mono">01 · Token</legend>
+              <div class="tokens" data-tokens>
+                <p class="muted">Connect a wallet to see your tokens.</p>
+              </div>
+              <details class="paste">
+                <summary class="mono">Or paste a mint address</summary>
+                <input class="input" name="mint" placeholder="Mint address" spellcheck="false" />
+              </details>
+              <button type="button" class="link mono" data-testmint hidden>No tokens? Mint 1,000,000 test tokens →</button>
+            </fieldset>
+
+            <fieldset class="field">
+              <legend class="mono">02 · How many</legend>
+              <div class="inrow">
+                <input class="input input--big" name="amount" inputmode="decimal" placeholder="0" />
+                <span class="unit mono" data-sym>tokens</span>
+              </div>
+              <div class="chips mono" data-pcts>
+                <button type="button" class="chip" data-pct="25">25%</button>
+                <button type="button" class="chip" data-pct="50">50%</button>
+                <button type="button" class="chip" data-pct="100">All</button>
+                <span class="muted" data-have></span>
+              </div>
+            </fieldset>
+
+            <fieldset class="field">
+              <legend class="mono">03 · Price for the lot</legend>
+              <div class="inrow">
+                <input class="input input--big" name="price" inputmode="decimal" placeholder="0" />
+                <span class="unit mono">SOL</span>
+              </div>
+              <p class="muted mono" data-each>—</p>
+            </fieldset>
+
+            <fieldset class="field">
+              <legend class="mono">04 · Ends</legend>
+              <div class="chips mono" data-expiry>
+                <button type="button" class="chip is-on" data-exp="0">Never</button>
+                <button type="button" class="chip" data-exp="3600">1 hour</button>
+                <button type="button" class="chip" data-exp="86400">24 hours</button>
+                <button type="button" class="chip" data-exp="604800">7 days</button>
+              </div>
+            </fieldset>
+
+            <fieldset class="field">
+              <legend class="mono">05 · Who can buy</legend>
+              <div class="chips mono" data-who>
+                <button type="button" class="chip is-on" data-priv="0">Anyone</button>
+                <button type="button" class="chip" data-priv="1">One wallet</button>
+              </div>
+              <input class="input" name="taker" placeholder="Their wallet address" spellcheck="false" hidden />
+            </fieldset>
+
+            <p class="form__err mono" data-err role="alert"></p>
+            <button class="btn btn--lg submit" type="submit" data-submit>Lock it <span class="btn__arrow">↗</span></button>
+            <p class="fine mono">You put down <b data-rent>0.0015</b> SOL of rent for the offer and its vault. All of it comes back when the offer closes.</p>
+          </form>
+
+          <aside class="preview" aria-label="Offer preview">
+            <div class="ticket" data-ticket>
+              <div class="ticket__head mono"><span>Offer</span><span data-p="id">#new</span></div>
+              <div class="ticket__big">
+                <b data-p="amount">0</b> <span data-p="sym">$TOKEN</span>
+              </div>
+              <dl class="ticket__rows mono">
+                <div><dt>Price</dt><dd data-p="price">— SOL for the lot</dd></div>
+                <div><dt>Each</dt><dd data-p="each">—</dd></div>
+                <div><dt>Ends</dt><dd data-p="ends">never</dd></div>
+                <div><dt>Who can buy</dt><dd data-p="who">anyone</dd></div>
+                <div><dt>Buyers pay</dt><dd>+0.5% fee</dd></div>
+                <div><dt>You get</dt><dd data-p="get">—</dd></div>
+              </dl>
+              <div class="ticket__px" aria-hidden="true"></div>
+            </div>
+            <p class="fine mono">Partial buys round up for you, so nobody gets dust for free.</p>
+          </aside>
+        </div>
+      </section>
+
+      <!-- YOURS: the wallet's offers -->
+      <section class="view" data-view="mine" hidden>
+        <div class="head">
+          <p class="mono label"><i></i>Your offers</p>
+          <h1 class="title">Your<br /><em>bags.</em></h1>
+          <p class="lede">Cancel any of them, any time. Nobody else can, and nothing can stop you.</p>
+        </div>
+        <div class="grid" data-list="mine"></div>
+      </section>
+
+      <!-- ONE OFFER -->
+      <section class="view" data-view="offer" hidden>
+        <a class="back mono" href="#offers">← All offers</a>
+        <div class="offer" data-offer></div>
+      </section>
+    </main>
+
+    <footer class="foot mono">
+      <span>offcurve · devnet, play money only</span>
+      <span class="foot__box">Fee box <b data-feebox>—</b> <button class="link" data-sweep>Sweep to fee wallet</button></span>
+      <a href="/" data-home>← Back to the landing</a>
+    </footer>
+
+    <!-- wallet picker -->
+    <dialog class="modal" data-modal="wallets">
+      <div class="modal__in">
+        <p class="mono label"><i></i>Connect</p>
+        <h2 class="modal__title">Pick a wallet</h2>
+        <div class="wallets" data-wallets></div>
+        <p class="fine mono">Set your wallet to devnet. Free devnet SOL: <a href="https://faucet.solana.com" target="_blank" rel="noopener">faucet.solana.com</a></p>
+        <button class="modal__x mono" data-close aria-label="Close">✕</button>
+      </div>
+    </dialog>
+
+    <!-- what is happening right now -->
+    <div class="toast mono" data-toast role="status" aria-live="polite" hidden>
+      <span class="toast__dot"></span><span data-toast-text></span>
+    </div>
+
+    <script type="module" src="/src/app/main.ts"></script>
+  </body>
+</html>

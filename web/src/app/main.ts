@@ -1,0 +1,868 @@
+import './polyfill'
+import '../shared/tokens.css'
+import './app.css'
+import gsap from 'gsap'
+import { ScrambleTextPlugin } from 'gsap/ScrambleTextPlugin'
+import { PublicKey, type Keypair, type Transaction } from '@solana/web3.js'
+import {
+  conn, cost, fee, fetchOffers, fetchOffer, tokenInfo, holdings, makeTx, takeTx, cancelTx, sweepable, sweepTx,
+  testTokenTx, explain, OFFER_LEN, type Offer, type TokenInfo, type Holding,
+} from './chain'
+import { wallets } from './wallet'
+import { LANDING_URL } from '../shared/config'
+
+gsap.registerPlugin(ScrambleTextPlugin)
+
+const $ = <T extends Element = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector(s) as T
+const $$ = <T extends Element = HTMLElement>(s: string, r: ParentNode = document) => [...r.querySelectorAll(s)] as T[]
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+
+// ───────── numbers ─────────
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+const short = (k: PublicKey | string) => {
+  const s = typeof k === 'string' ? k : k.toBase58()
+  return `${s.slice(0, 4)}…${s.slice(-4)}`
+}
+
+/** Base units → a readable number, at most `maxFrac` decimals (more for tiny amounts). */
+function fmtUnits(v: bigint, dec: number, maxFrac = 4): string {
+  const base = 10n ** BigInt(dec)
+  const int = v / base
+  const frac = v % base
+  let fs = dec ? frac.toString().padStart(dec, '0') : ''
+  let keep = maxFrac
+  if (int === 0n && frac > 0n) keep = Math.max(maxFrac, fs.search(/[1-9]/) + 3)
+  fs = fs.slice(0, keep).replace(/0+$/, '')
+  return int.toLocaleString('en-US') + (fs ? '.' + fs : '')
+}
+const sol = (l: bigint, maxFrac = 4) => fmtUnits(l, 9, maxFrac)
+
+/** A typed number → base units, or null if it isn't one (or has more decimals than the token). */
+function parseUnits(s: string, dec: number): bigint | null {
+  const t = s.trim().replace(/[,_\s]/g, '')
+  if (!/^\d*\.?\d*$/.test(t) || t === '' || t === '.') return null
+  const [i, f = ''] = t.split('.')
+  if (f.length > dec) return null
+  return BigInt(i || '0') * 10n ** BigInt(dec) + BigInt((f + '0'.repeat(dec)).slice(0, dec) || '0')
+}
+
+const sig3 = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 })
+/** SOL for one whole token, for show only. */
+const each = (price: bigint, amount: bigint, dec: number) =>
+  sig3.format((Number(price) / 1e9) / (Number(amount) / 10 ** dec))
+
+function timeLeft(expiry: number): string {
+  const s = Math.floor(expiry - Date.now() / 1000)
+  if (s <= 0) return 'expired'
+  if (s < 3600) return `${Math.ceil(s / 60)}m left`
+  if (s < 86400 * 2) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m left`
+  return `${Math.floor(s / 86400)}d left`
+}
+const expired = (o: Offer) => o.expiry !== null && o.expiry <= Date.now() / 1000
+
+const explorer = (kind: 'address' | 'tx', k: string) => `https://explorer.solana.com/${kind}/${k}?cluster=devnet`
+const offerUrl = (k: PublicKey | string) =>
+  `${location.origin}${location.pathname}?o=${typeof k === 'string' ? k : k.toBase58()}`
+
+// ───────── a pixel face for every mint ─────────
+const picCache = new Map<string, string>()
+function tokenPic(mint: PublicKey): string {
+  const k = mint.toBase58()
+  const hit = picCache.get(k)
+  if (hit) return hit
+  const b = mint.toBytes()
+  const c = document.createElement('canvas')
+  c.width = c.height = 7
+  const g = c.getContext('2d')!
+  g.fillStyle = '#e3e0d8'
+  g.fillRect(0, 0, 7, 7)
+  const colors = ['#2a22ff', '#19f5a6', '#0b0b0c']
+  const main = colors[b[0] % 3]
+  for (let y = 0; y < 5; y++) {
+    for (let x = 0; x < 3; x++) {
+      const v = b[1 + y * 3 + x]
+      if (v % 2 === 0) continue
+      g.fillStyle = v % 7 === 1 ? colors[(b[0] + 1) % 3] : main
+      g.fillRect(1 + x, 1 + y, 1, 1)
+      g.fillRect(5 - x, 1 + y, 1, 1)
+    }
+  }
+  const url = c.toDataURL()
+  picCache.set(k, url)
+  return url
+}
+
+// ───────── toast & burst ─────────
+const toastEl = $('[data-toast]')
+const toastText = $('[data-toast-text]')
+let toastTimer = 0
+function toast(html: string, kind: 'busy' | 'ok' | 'err' = 'busy', ms = 0) {
+  clearTimeout(toastTimer)
+  toastEl.hidden = false
+  toastEl.classList.toggle('is-err', kind === 'err')
+  toastEl.classList.toggle('is-ok', kind === 'ok')
+  toastText.innerHTML = html
+  gsap.fromTo(toastEl, { y: 16, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, ease: 'steps(4)', overwrite: true })
+  if (ms) toastTimer = window.setTimeout(hideToast, ms)
+}
+function hideToast() {
+  gsap.to(toastEl, { y: 16, opacity: 0, duration: 0.25, ease: 'steps(3)', onComplete: () => { toastEl.hidden = true } })
+}
+
+const burstCv = $<HTMLCanvasElement>('.burst')
+const bg = burstCv.getContext('2d')!
+interface Px { x: number; y: number; vx: number; vy: number; s: number; c: string; life: number }
+let pxs: Px[] = []
+function burst(from: Element) {
+  if (reduced) return
+  const r = from.getBoundingClientRect()
+  const dpr = Math.min(devicePixelRatio, 2)
+  burstCv.width = innerWidth * dpr
+  burstCv.height = innerHeight * dpr
+  bg.setTransform(dpr, 0, 0, dpr, 0, 0)
+  const cx = r.left + r.width / 2
+  const cy = r.top + r.height / 2
+  const colors = ['#2a22ff', '#19f5a6', '#0b0b0c', '#8d88ff']
+  for (let i = 0; i < 90; i++) {
+    const a = Math.random() * Math.PI * 2
+    const v = 4 + Math.random() * 11
+    pxs.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 5, s: [6, 9, 12][i % 3], c: colors[i % 4], life: 1 })
+  }
+  gsap.ticker.add(drawBurst)
+}
+function drawBurst() {
+  bg.clearRect(0, 0, innerWidth, innerHeight)
+  for (const p of pxs) {
+    p.x += p.vx
+    p.y += p.vy
+    p.vy += 0.55
+    p.vx *= 0.97
+    p.life -= 0.016
+    bg.globalAlpha = p.life > 0.3 ? 1 : p.life / 0.3
+    bg.fillStyle = p.c
+    const g = 3
+    bg.fillRect(Math.round(p.x / g) * g, Math.round(p.y / g) * g, p.s, p.s)
+  }
+  pxs = pxs.filter((p) => p.life > 0 && p.y < innerHeight + 40)
+  if (!pxs.length) {
+    gsap.ticker.remove(drawBurst)
+    bg.clearRect(0, 0, innerWidth, innerHeight)
+  }
+}
+
+/** Sign and send, with the toast following along. Returns the signature, or null if it didn't happen. */
+async function run(label: string, build: () => Promise<{ tx: Transaction; extra?: Keypair[] }>): Promise<string | null> {
+  if (!wallets.publicKey) {
+    openWallets()
+    return null
+  }
+  try {
+    const { tx, extra } = await build()
+    const sig = await wallets.send(tx, extra ?? [], (s) => toast(`${label} · ${s}…`))
+    toast(`${label} · done. <a href="${explorer('tx', sig)}" target="_blank" rel="noopener">See it ↗</a>`, 'ok', 7000)
+    refreshBalance()
+    return sig
+  } catch (e) {
+    console.warn(e)
+    toast(esc(explain(e)), 'err', 7000)
+    return null
+  }
+}
+
+// ───────── wallet ─────────
+const walletBtn = $<HTMLButtonElement>('[data-wallet]')
+const modal = $<HTMLDialogElement>('[data-modal="wallets"]')
+let balance: bigint | null = null
+
+function paintWallet() {
+  const pk = wallets.publicKey
+  walletBtn.classList.toggle('is-on', !!pk)
+  walletBtn.innerHTML = pk
+    ? `${short(pk)}${balance !== null ? ` · <span class="bal">${sol(balance, 2)} SOL</span>` : ''}`
+    : 'Connect wallet'
+}
+
+async function refreshBalance() {
+  const pk = wallets.publicKey
+  balance = pk ? BigInt(await conn.getBalance(pk).catch(() => 0)) : null
+  paintWallet()
+}
+
+function openWallets() {
+  const box = $('[data-wallets]')
+  const pk = wallets.publicKey
+  const rows: string[] = []
+  if (pk && wallets.wallet) {
+    rows.push(`<div class="note note--ink mono">Connected: ${esc(wallets.wallet.name)} · ${short(pk)}${
+      balance !== null && balance < 10_000_000n ? ' · low on SOL, try the faucet below' : ''}</div>`)
+    rows.push(`<button class="wal" data-disconnect><span>Disconnect</span><span>bye</span></button>`)
+  } else if (!wallets.list.length) {
+    rows.push(`<p class="muted">No Solana wallet found in this browser. Install one, then come back:</p>`)
+    for (const [n, u] of [['Phantom', 'https://phantom.com'], ['Solflare', 'https://solflare.com'], ['Backpack', 'https://backpack.app']]) {
+      rows.push(`<a class="wal" href="${u}" target="_blank" rel="noopener"><span>${n}</span><span>get ↗</span></a>`)
+    }
+  } else {
+    wallets.list.forEach((w, i) => {
+      rows.push(`<button class="wal" data-w="${i}"><img src="${esc(w.icon)}" alt="" /><span>${esc(w.name)}</span><span>connect</span></button>`)
+    })
+  }
+  box.innerHTML = rows.join('')
+  $$('[data-w]', box).forEach((b) =>
+    b.addEventListener('click', async () => {
+      const w = wallets.list[Number(b.dataset.w)]
+      try {
+        toast(`Opening ${esc(w.name)}…`)
+        await wallets.connect(w)
+        modal.close()
+        toast(`Connected · ${short(wallets.publicKey!)}`, 'ok', 2500)
+      } catch (e) {
+        toast(esc(explain(e)), 'err', 5000)
+      }
+    }),
+  )
+  $('[data-disconnect]', box)?.addEventListener('click', async () => {
+    await wallets.disconnect()
+    modal.close()
+  })
+  if (!modal.open) modal.showModal()
+  if (!reduced) gsap.from('.modal__in', { y: 20, opacity: 0, duration: 0.35, ease: 'steps(5)' })
+}
+
+walletBtn.addEventListener('click', openWallets)
+$('[data-close]', modal).addEventListener('click', () => modal.close())
+modal.addEventListener('click', (e) => { if (e.target === modal) modal.close() })
+wallets.onChange(() => {
+  paintWallet()
+  refreshBalance()
+  render()
+})
+
+// ───────── routing ─────────
+type View = 'offers' | 'sell' | 'mine' | 'offer'
+let view: View = 'offers'
+
+function route(): View {
+  if (new URLSearchParams(location.search).get('o')) return 'offer'
+  const h = location.hash.slice(1)
+  return h === 'sell' || h === 'mine' ? h : 'offers'
+}
+
+function moveInk(animate = true) {
+  const on = $(`.tabs a[data-tab="${view}"]`)
+  $$('.tabs a').forEach((a) => a.classList.toggle('is-on', a === on))
+  const ink = $('.tabs__ink')
+  if (!on) {
+    gsap.to(ink, { width: 0, duration: 0.2 })
+    return
+  }
+  const p = on.parentElement!.getBoundingClientRect()
+  const r = on.getBoundingClientRect()
+  gsap.to(ink, { x: r.left - p.left - 3, width: r.width, duration: animate && !reduced ? 0.35 : 0, ease: 'steps(6)' })
+}
+
+function show(v: View) {
+  view = v
+  $$('[data-view]').forEach((s) => (s.hidden = s.dataset.view !== v))
+  moveInk()
+  const sec = $(`[data-view="${v}"]`)
+  if (!reduced) {
+    gsap.fromTo(
+      $$('.label, .title, .lede, .filters, .back', sec),
+      { opacity: 0, y: 14 },
+      { opacity: 1, y: 0, duration: 0.45, stagger: 0.05, ease: 'steps(5)', overwrite: true },
+    )
+  }
+}
+
+// links inside the app that change only the query or hash stay in the page
+document.addEventListener('click', (e) => {
+  const a = (e.target as Element).closest('a')
+  if (!a || a.target === '_blank' || e.metaKey || e.ctrlKey) return
+  const u = new URL(a.href, location.href)
+  if (u.origin !== location.origin || u.pathname !== location.pathname) return
+  e.preventDefault()
+  history.pushState(null, '', u.search + u.hash || location.pathname)
+  render()
+  scrollTo({ top: 0 })
+})
+addEventListener('popstate', render)
+addEventListener('hashchange', render)
+addEventListener('resize', () => moveInk(false))
+
+function render() {
+  const v = route()
+  const changed = v !== view || !document.body.dataset.ready
+  document.body.dataset.ready = '1'
+  if (changed) show(v)
+  else moveInk(false)
+  if (v === 'offers') renderOffers()
+  if (v === 'mine') renderMine()
+  if (v === 'sell') renderSell()
+  if (v === 'offer') renderOffer()
+}
+
+// ───────── offers ─────────
+let offers: Offer[] | null = null
+let loading: Promise<Offer[]> | null = null
+let filter: 'all' | 'public' | 'me' = 'all'
+
+async function loadOffers(force = false): Promise<Offer[]> {
+  if (offers && !force) return offers
+  if (!loading) {
+    loading = fetchOffers()
+      .then((list) => (offers = list))
+      .finally(() => (loading = null))
+  }
+  return loading
+}
+
+function skeletons(el: HTMLElement, n = 3) {
+  el.innerHTML = Array.from({ length: n }, () => '<div class="skeleton"></div>').join('')
+}
+
+function fillBar(o: Offer) {
+  const left = Number(o.amount - o.sold) / Number(o.amount)
+  const on = Math.max(1, Math.round(left * 24))
+  return `<div class="fill" aria-label="${Math.round(left * 100)}% left">${Array.from({ length: 24 }, (_, i) => `<i class="${i < on ? 'on' : ''}"></i>`).join('')}</div>`
+}
+
+function tags(o: Offer) {
+  const me = wallets.publicKey
+  const t: string[] = []
+  if (me && o.seller.equals(me)) t.push('<span class="tag tag--ink">Yours</span>')
+  if (o.taker) t.push(me && o.taker.equals(me) ? '<span class="tag tag--mint">For you</span>' : '<span class="tag">Private</span>')
+  if (o.expiry !== null) t.push(expired(o) ? '<span class="tag">Expired</span>' : `<span class="tag tag--blue">${timeLeft(o.expiry)}</span>`)
+  if (o.sold > 0n) t.push('<span class="tag">Partly sold</span>')
+  return t.join('')
+}
+
+function card(o: Offer, info: TokenInfo | null, cta = 'Open offer') {
+  const dec = o.decimals
+  const left = o.amount - o.sold
+  const sym = info?.symbol ?? short(o.mint)
+  return `
+  <a class="card" href="?o=${o.key.toBase58()}">
+    <div class="card__top">
+      <div style="display:flex;gap:10px;align-items:center;min-width:0">
+        <img class="tok__pic" src="${tokenPic(o.mint)}" alt="" />
+        <div class="card__sym">$${esc(sym)}</div>
+      </div>
+      <div class="card__tags mono">${tags(o)}</div>
+    </div>
+    ${fillBar(o)}
+    <dl class="card__rows mono">
+      <div><dt>Left</dt><dd>${fmtUnits(left, dec, 2)} <span class="muted">of ${fmtUnits(o.amount, dec, 2)}</span></dd></div>
+      <div><dt>Each</dt><dd>${each(o.price, o.amount, dec)} SOL</dd></div>
+      <div><dt>All that's left</dt><dd>${sol(cost(left, o.price, o.amount))} SOL</dd></div>
+      <div><dt>Seller</dt><dd>${short(o.seller)}</dd></div>
+    </dl>
+    <div class="card__go mono"><span>${cta}</span><span>→</span></div>
+  </a>`
+}
+
+async function paintCards(el: HTMLElement, list: Offer[], empty: string, cta?: string) {
+  if (!list.length) {
+    el.innerHTML = empty
+    return
+  }
+  const infos = await Promise.all(list.map((o) => tokenInfo(o.mint).catch(() => null)))
+  el.innerHTML = list.map((o, i) => card(o, infos[i], cta)).join('')
+  if (!reduced) {
+    gsap.fromTo($$('.card', el), { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.4, stagger: 0.04, ease: 'steps(5)' })
+  }
+}
+
+async function renderOffers(force = false) {
+  const el = $('[data-list="offers"]')
+  if (!offers || force) skeletons(el)
+  try {
+    const all = await loadOffers(force)
+    const me = wallets.publicKey
+    // private offers travel by link: the list shows only the ones for you, or yours
+    const forMe = (o: Offer) => !!(me && o.taker?.equals(me))
+    const show = (o: Offer) =>
+      filter === 'public' ? !o.taker : filter === 'me' ? forMe(o) : !o.taker || forMe(o) || !!(me && o.seller.equals(me))
+    const list = all.filter(show).sort((a, b) => Number(expired(a)) - Number(expired(b)))
+    $('[data-count]').textContent = `/// ${all.length}`
+    await paintCards(el, list, `
+      <div class="empty">
+        <h3>${filter === 'me' ? 'Nothing for you yet.' : 'Quiet desk.'}</h3>
+        <p>${filter === 'me' ? 'When someone makes a private offer for your wallet, it shows up here.' : 'No open offers right now. Be the first: lock a bag, share the link, see who bites.'}</p>
+        <a class="btn" href="#sell">Make an offer <span class="btn__arrow">↗</span></a>
+      </div>`)
+  } catch (e) {
+    el.innerHTML = `<div class="empty"><h3>Can't reach devnet.</h3><p>${esc(explain(e))}</p><button class="btn btn--ghost" data-refresh>Try again</button></div>`
+  }
+}
+
+$$<HTMLButtonElement>('[data-filter]').forEach((b) =>
+  b.addEventListener('click', () => {
+    filter = b.dataset.filter as typeof filter
+    $$('[data-filter]').forEach((x) => x.classList.toggle('is-on', x === b))
+    renderOffers()
+  }),
+)
+document.addEventListener('click', (e) => {
+  if ((e.target as Element).closest('[data-refresh]')) {
+    if (view === 'mine') renderMine(true)
+    else renderOffers(true)
+  }
+})
+
+async function renderMine(force = false) {
+  const el = $('[data-list="mine"]')
+  const me = wallets.publicKey
+  if (!me) {
+    el.innerHTML = `<div class="empty"><h3>Who's this?</h3><p>Connect a wallet to see the offers you made.</p><button class="btn" data-connect>Connect wallet</button></div>`
+    return
+  }
+  if (!offers || force) skeletons(el, 2)
+  try {
+    const all = await loadOffers(force)
+    await paintCards(el, all.filter((o) => o.seller.equals(me)), `
+      <div class="empty">
+        <h3>No bags on the desk.</h3>
+        <p>Make an offer and it shows up here. You can take it back whenever you like.</p>
+        <a class="btn" href="#sell">Make an offer <span class="btn__arrow">↗</span></a>
+      </div>`, 'Manage')
+  } catch (e) {
+    el.innerHTML = `<div class="empty"><h3>Can't reach devnet.</h3><p>${esc(explain(e))}</p></div>`
+  }
+}
+document.addEventListener('click', (e) => {
+  if ((e.target as Element).closest('[data-connect]')) openWallets()
+})
+
+// ───────── sell ─────────
+const form = $<HTMLFormElement>('[data-form="sell"]')
+const sellState: { token: TokenInfo | null; have: bigint | null; exp: number; priv: boolean; held: Holding[] } = {
+  token: null, have: null, exp: 0, priv: false, held: [],
+}
+const inp = (n: string) => form.elements.namedItem(n) as HTMLInputElement
+let heldFor = ''
+
+async function renderSell() {
+  const me = wallets.publicKey
+  const box = $('[data-tokens]')
+  $('[data-testmint]').hidden = !me
+  conn.getMinimumBalanceForRentExemption(OFFER_LEN).then(async (a) => {
+    const b = await conn.getMinimumBalanceForRentExemption(165)
+    $('[data-rent]').textContent = sol(BigInt(a + b))
+  }).catch(() => {})
+  if (!me) {
+    box.innerHTML = '<p class="muted">Connect a wallet to see your tokens. <button type="button" class="link" data-connect>Connect</button></p>'
+    paintTicket()
+    return
+  }
+  if (heldFor === me.toBase58()) {
+    paintTicket()
+    return
+  }
+  box.innerHTML = '<div class="skeleton" style="height:56px"></div><div class="skeleton" style="height:56px"></div>'
+  try {
+    const held = await holdings(me)
+    heldFor = me.toBase58()
+    sellState.held = held
+    const infos = await Promise.all(held.slice(0, 12).map((h) => tokenInfo(h.mint).catch(() => null)))
+    if (!held.length) {
+      box.innerHTML = '<p class="muted">No tokens in this wallet on devnet. Mint some test ones below.</p>'
+    } else {
+      box.innerHTML = held.slice(0, 12).map((h, i) => {
+        const info = infos[i]
+        const bad = info && !info.ok
+        return `<button type="button" class="tok${bad ? ' is-bad' : ''}" data-mint="${h.mint.toBase58()}" ${bad ? 'title="Has a freeze authority, so the desk refuses it"' : ''}>
+          <img class="tok__pic" src="${tokenPic(h.mint)}" alt="" />
+          <span><span class="tok__sym">$${esc(info?.symbol ?? short(h.mint))}</span><span class="tok__amt">${fmtUnits(h.amount, h.decimals, 2)}${bad ? ' · frozen-able' : ''}</span></span>
+        </button>`
+      }).join('')
+      $$<HTMLButtonElement>('.tok', box).forEach((b) => b.addEventListener('click', () => {
+        if (b.classList.contains('is-bad')) {
+          toast("This token has a freeze authority. Someone could freeze the vault, so the desk won't take it.", 'err', 5000)
+          return
+        }
+        pickToken(new PublicKey(b.dataset.mint!))
+      }))
+      if (sellState.token) markToken()
+    }
+  } catch (e) {
+    box.innerHTML = `<p class="muted">${esc(explain(e))}</p>`
+  }
+  paintTicket()
+}
+
+function markToken() {
+  $$('.tok').forEach((b) => b.classList.toggle('is-on', b.dataset.mint === sellState.token?.mint.toBase58()))
+}
+
+async function pickToken(mint: PublicKey) {
+  const info = await tokenInfo(mint).catch(() => null)
+  if (!info) {
+    toast("That isn't a token mint on devnet.", 'err', 4000)
+    return
+  }
+  if (!info.ok) {
+    toast("This token has a freeze authority, so the desk won't take it.", 'err', 5000)
+    return
+  }
+  sellState.token = info
+  const h = sellState.held.find((x) => x.mint.equals(mint))
+  sellState.have = h ? h.amount : null
+  $('[data-sym]').textContent = `$${info.symbol}`
+  $('[data-have]').textContent = h ? `You have ${fmtUnits(h.amount, info.decimals, 4)}` : ''
+  markToken()
+  paintTicket(true)
+}
+
+function readSell() {
+  const t = sellState.token
+  const amount = t ? parseUnits(inp('amount').value, t.decimals) : null
+  const price = parseUnits(inp('price').value, 9)
+  let taker: PublicKey | null = null
+  let takerBad = false
+  if (sellState.priv) {
+    try { taker = new PublicKey(inp('taker').value.trim()) } catch { takerBad = true }
+  }
+  return { t, amount, price, taker, takerBad }
+}
+
+function paintTicket(flash = false) {
+  const { t, amount, price } = readSell()
+  const set = (k: string, v: string) => { $(`[data-p="${k}"]`).textContent = v }
+  const amtText = t && amount ? fmtUnits(amount, t.decimals, 4) : '0'
+  const el = $('[data-p="amount"]')
+  if (flash && !reduced) gsap.to(el, { duration: 0.5, scrambleText: { text: amtText, chars: '0123456789' } })
+  else el.textContent = amtText
+  set('sym', t ? `$${t.symbol}` : '$TOKEN')
+  set('price', price ? `${sol(price)} SOL for the lot` : '— SOL for the lot')
+  set('each', t && amount && price && amount > 0n ? `${each(price, amount, t.decimals)} SOL a token` : '—')
+  set('ends', sellState.exp ? new Date(Date.now() + sellState.exp * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : 'never')
+  set('who', sellState.priv ? (inp('taker').value.trim() ? short(inp('taker').value.trim()) : 'one wallet') : 'anyone')
+  set('get', price ? `${sol(price)} SOL, all of it` : '—')
+  $('[data-each]').textContent = t && amount && price && amount > 0n ? `= ${each(price, amount, t.decimals)} SOL a token` : '—'
+}
+
+form.addEventListener('input', (e) => {
+  const tgt = e.target as HTMLInputElement
+  tgt.classList.remove('is-bad')
+  $('[data-err]').textContent = ''
+  if (tgt.name === 'mint') {
+    const v = tgt.value.trim()
+    if (v.length >= 32) {
+      try { pickToken(new PublicKey(v)) } catch { tgt.classList.add('is-bad') }
+    }
+  }
+  paintTicket()
+})
+
+$$<HTMLButtonElement>('[data-pct]').forEach((b) => b.addEventListener('click', () => {
+  const { t } = readSell()
+  if (!t || sellState.have === null) {
+    toast('Pick one of your tokens first.', 'err', 3000)
+    return
+  }
+  const v = (sellState.have * BigInt(b.dataset.pct!)) / 100n
+  inp('amount').value = fmtUnits(v, t.decimals, t.decimals).replace(/,/g, '')
+  paintTicket(true)
+}))
+
+function chipGroup(sel: string, on: (b: HTMLButtonElement) => void) {
+  const bs = $$<HTMLButtonElement>(`${sel} .chip`)
+  bs.forEach((b) => b.addEventListener('click', () => {
+    bs.forEach((x) => x.classList.toggle('is-on', x === b))
+    on(b)
+    paintTicket()
+  }))
+}
+chipGroup('[data-expiry]', (b) => { sellState.exp = Number(b.dataset.exp) })
+chipGroup('[data-who]', (b) => {
+  sellState.priv = b.dataset.priv === '1'
+  inp('taker').hidden = !sellState.priv
+  if (sellState.priv) inp('taker').focus()
+})
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const err = $('[data-err]')
+  const { t, amount, price, taker, takerBad } = readSell()
+  const bad = (name: string, msg: string) => {
+    inp(name)?.classList.add('is-bad')
+    err.textContent = msg
+  }
+  if (!wallets.publicKey) return openWallets()
+  if (!t) return void (err.textContent = 'Pick a token first.')
+  if (!amount || amount <= 0n) return bad('amount', 'How many tokens? A number above zero.')
+  if (sellState.have !== null && amount > sellState.have) return bad('amount', `You only have ${fmtUnits(sellState.have, t.decimals)}.`)
+  if (amount >= 1n << 64n) return bad('amount', "That's more than the desk can count.")
+  if (!price || price <= 0n) return bad('price', 'What do you want for it? A price above zero.')
+  if (price >= 1n << 64n) return bad('price', "That's more SOL than exists.")
+  if (takerBad) return bad('taker', "That isn't a wallet address.")
+  if (taker && taker.equals(wallets.publicKey)) return bad('taker', "That's you. Pick their wallet.")
+  const btn = $<HTMLButtonElement>('[data-submit]')
+  btn.disabled = true
+  let offerKey: PublicKey | null = null
+  const sig = await run('Locking', async () => {
+    const { tx, offer } = await makeTx({
+      seller: wallets.publicKey!, token: t, amount, price,
+      expiry: sellState.exp ? Math.floor(Date.now() / 1000) + sellState.exp : null, taker,
+    })
+    offerKey = offer.publicKey
+    return { tx, extra: [offer] }
+  })
+  btn.disabled = false
+  if (sig && offerKey) {
+    burst(btn)
+    offers = null
+    heldFor = ''
+    form.reset()
+    sellState.token = null
+    history.pushState(null, '', `?o=${(offerKey as PublicKey).toBase58()}&new=1`)
+    render()
+    scrollTo({ top: 0 })
+  }
+})
+
+$('[data-testmint]').addEventListener('click', async (e) => {
+  const btn = e.currentTarget as HTMLButtonElement
+  let mintKey: PublicKey | null = null
+  const sig = await run('Minting test tokens', async () => {
+    const { tx, mint } = await testTokenTx(wallets.publicKey!)
+    mintKey = mint.publicKey
+    return { tx, extra: [mint] }
+  })
+  if (sig && mintKey) {
+    burst(btn)
+    heldFor = ''
+    await renderSell()
+    pickToken(mintKey)
+  }
+})
+
+// ───────── one offer ─────────
+/** A message to show once, at the top of the offer's side column, on its next paint. */
+let flash: { key: string; html: string } | null = null
+
+async function renderOffer() {
+  const box = $('[data-offer]')
+  const q = new URLSearchParams(location.search)
+  let key: PublicKey
+  try { key = new PublicKey(q.get('o')!) } catch {
+    box.innerHTML = `<div class="empty"><h3>That link is broken.</h3><p>The offer address in it isn't valid.</p><a class="btn" href="#offers">See open offers</a></div>`
+    return
+  }
+  const fresh = q.get('new') === '1'
+  if (!flash) box.innerHTML = '<div class="skeleton" style="height:420px"></div><div class="skeleton" style="height:420px"></div>'
+  let o: Offer | null
+  try { o = await fetchOffer(key) } catch (e) {
+    box.innerHTML = `<div class="empty"><h3>Can't reach devnet.</h3><p>${esc(explain(e))}</p></div>`
+    return
+  }
+  if (!o && flash?.key === key.toBase58()) {
+    box.innerHTML = `<div class="empty"><h3>Sold out.</h3><p>You got the last of it.</p>${flash.html}<a class="btn" href="#offers">See open offers <span class="btn__arrow">↗</span></a></div>`
+    flash = null
+    return
+  }
+  if (!o) {
+    box.innerHTML = `<div class="empty"><h3>This one's gone.</h3><p>Sold out, or the seller took it back. Either way, it's closed.</p><a class="btn" href="#offers">See open offers <span class="btn__arrow">↗</span></a></div>`
+    return
+  }
+  const [info, vault] = await Promise.all([tokenInfo(o.mint).catch(() => null), conn.getBalance(o.vault).catch(() => 0)])
+  paintOffer(box, o, info, fresh, vault)
+}
+
+function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: boolean, vaultRent: number) {
+  const me = wallets.publicKey
+  const dec = o.decimals
+  const left = o.amount - o.sold
+  const sym = info?.symbol ?? short(o.mint)
+  const mine = !!(me && o.seller.equals(me))
+  const url = offerUrl(o.key)
+  const post = `https://x.com/intent/post?text=${encodeURIComponent(`${fmtUnits(left, dec, 2)} $${sym} on the desk at ${each(o.price, o.amount, dec)} SOL each. Off the curve, no slippage.`)}&url=${encodeURIComponent(url)}`
+  const forOther = !!(o.taker && !(me && o.taker.equals(me)))
+
+  let side = ''
+  if (mine) {
+    side = `
+      <div class="buy">
+        <p class="mono label"><i></i>Your offer</p>
+        ${fresh ? '<div class="done"><b>It\'s live.</b><span>Now share the link. Anyone with it can buy.</span></div>' : ''}
+        <dl class="sum mono">
+          <div><dt>Still in the vault</dt><dd>${fmtUnits(left, dec)} $${esc(sym)}</dd></div>
+          <div><dt>Sold so far</dt><dd>${fmtUnits(o.sold, dec)}</dd></div>
+          <div><dt>Rent you get back</dt><dd>${sol(BigInt(o.rent + vaultRent), 6)} SOL</dd></div>
+        </dl>
+        <button class="btn btn--ghost" data-cancel>Cancel and take it all back</button>
+        <p class="fine mono">Only you can cancel, and nothing can stop you. Tokens and rent come straight back.</p>
+      </div>`
+  } else if (expired(o)) {
+    side = `<div class="buy"><p class="mono label"><i></i>Buy</p><div class="note mono">This offer has ended. Only the seller can take the tokens back now.</div></div>`
+  } else if (forOther) {
+    side = `<div class="buy"><p class="mono label"><i></i>Buy</p><div class="note mono">This is a private offer for ${short(o.taker!)}. ${me ? "That isn't your connected wallet." : 'Connect that wallet to buy.'}</div>${me ? '' : '<button class="btn" data-connect>Connect wallet</button>'}</div>`
+  } else {
+    side = `
+      <div class="buy" data-buy>
+        <p class="mono label"><i></i>Buy${o.taker ? ' · private, for you' : ''}</p>
+        <div class="buy__qty">
+          <div class="inrow">
+            <input class="input input--big" data-qty inputmode="decimal" value="${fmtUnits(left, dec, dec).replace(/,/g, '')}" aria-label="How many" />
+            <span class="unit mono">$${esc(sym)}</span>
+          </div>
+          <input class="range" type="range" min="1" max="1000" value="1000" data-range aria-label="How much of what's left" />
+          <div class="chips mono">
+            <button class="chip" data-q="10">10%</button><button class="chip" data-q="25">25%</button>
+            <button class="chip" data-q="50">50%</button><button class="chip is-on" data-q="100">All</button>
+          </div>
+        </div>
+        <dl class="sum mono">
+          <div><dt>Price</dt><dd data-s="cost">—</dd></div>
+          <div><dt>Desk fee, 0.5%</dt><dd data-s="fee">—</dd></div>
+          <div><dt>You get</dt><dd data-s="get">—</dd></div>
+          <div class="sum__total"><dt>You pay</dt><dd data-s="total">—</dd></div>
+        </dl>
+        <button class="btn btn--lg" data-take>${me ? 'Buy it' : 'Connect to buy'} <span class="btn__arrow">↗</span></button>
+        <p class="fine mono">One transaction: your SOL goes to the seller and the tokens come to you, or nothing happens at all.</p>
+      </div>`
+  }
+
+  box.innerHTML = `
+    <div>
+      <p class="mono label" style="margin-bottom:18px"><i></i>Offer ${short(o.key)} ${tags(o) ? `<span class="card__tags">${tags(o)}</span>` : ''}</p>
+      <h1 class="offer__title"><b>${fmtUnits(left, dec, 2)}</b><br /><span>$${esc(sym)}</span></h1>
+      ${fillBar(o)}
+      <dl class="offer__meta mono" style="margin-top:22px">
+        <div><dt>Each</dt><dd>${each(o.price, o.amount, dec)} SOL</dd></div>
+        <div><dt>All that's left</dt><dd>${sol(cost(left, o.price, o.amount))} SOL</dd></div>
+        <div><dt>Ends</dt><dd>${o.expiry === null ? 'never' : expired(o) ? 'ended' : `${new Date(o.expiry * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · ${timeLeft(o.expiry)}`}</dd></div>
+        <div><dt>Who can buy</dt><dd>${o.taker ? `only ${short(o.taker)}` : 'anyone'}</dd></div>
+        <div><dt>Seller</dt><dd><a href="${explorer('address', o.seller.toBase58())}" target="_blank" rel="noopener">${short(o.seller)} ↗</a></dd></div>
+        <div><dt>Token</dt><dd><a href="${explorer('address', o.mint.toBase58())}" target="_blank" rel="noopener">${esc(info?.name ?? short(o.mint))} ↗</a></dd></div>
+      </dl>
+      <p class="mono label" style="margin:30px 0 12px"><i></i>Share it</p>
+      <div class="share">
+        <span class="share__url mono">${esc(url)}</span>
+        <button class="btn btn--mint btn--sm" data-copy>Copy link</button>
+        <a class="btn btn--ghost btn--sm" href="${post}" target="_blank" rel="noopener">Post on X ↗</a>
+      </div>
+    </div>
+    ${side}`
+  if (flash?.key === o.key.toBase58()) {
+    const col = $('.buy', box)
+    col?.insertAdjacentHTML('afterbegin', flash.html)
+    flash = null
+  }
+
+  if (!reduced) {
+    gsap.fromTo($$('.offer__title, .fill, .offer__meta, .share, .buy', box), { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.45, stagger: 0.06, ease: 'steps(5)' })
+    gsap.from($('.offer__title b', box), { duration: 0.8, scrambleText: { text: fmtUnits(left, dec, 2), chars: '0123456789' } })
+  }
+  if (fresh && mine) setTimeout(() => burst($('.done', box)), 250)
+
+  $('[data-copy]', box).addEventListener('click', async (e) => {
+    const b = e.currentTarget as HTMLButtonElement
+    try { await navigator.clipboard.writeText(url) } catch { /* the link is on screen anyway */ }
+    gsap.to(b, { duration: 0.4, scrambleText: { text: 'Copied ✓', chars: '01' } })
+    setTimeout(() => gsap.to(b, { duration: 0.4, scrambleText: { text: 'Copy link', chars: '01' } }), 1600)
+  })
+
+  $('[data-cancel]', box)?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget as HTMLButtonElement
+    btn.disabled = true
+    const sig = await run('Cancelling', async () => ({ tx: cancelTx(wallets.publicKey!, o) }))
+    btn.disabled = false
+    if (sig) {
+      burst(btn)
+      offers = null
+      heldFor = ''
+      box.innerHTML = `<div class="empty"><h3>Back in your wallet.</h3><p>${fmtUnits(left, dec)} $${esc(sym)} and the rent came home. <a href="${explorer('tx', sig)}" target="_blank" rel="noopener">See it ↗</a></p><a class="btn" href="#sell">Make another <span class="btn__arrow">↗</span></a></div>`
+    }
+  })
+
+  const buy = $('[data-buy]', box)
+  if (!buy) return
+  const qtyIn = $<HTMLInputElement>('[data-qty]', buy)
+  const range = $<HTMLInputElement>('[data-range]', buy)
+  const takeBtn = $<HTMLButtonElement>('[data-take]', buy)
+  let qty = left
+  const paint = () => {
+    const ok = qty > 0n && qty <= left
+    const c = ok ? cost(qty, o.price, o.amount) : 0n
+    const f = fee(c)
+    const s = (k: string, v: string) => { $(`[data-s="${k}"]`, buy).textContent = v }
+    s('cost', ok ? `${sol(c, 9)} SOL` : '—')
+    s('fee', ok ? `${sol(f, 9)} SOL` : '—')
+    s('get', ok ? `${fmtUnits(qty, dec)} $${sym}` : '—')
+    s('total', ok ? `${sol(c + f, 9)} SOL` : '—')
+    takeBtn.disabled = !ok && !!me
+    if (me) takeBtn.innerHTML = ok ? `Buy for ${sol(c + f, 9)} SOL <span class="btn__arrow">↗</span>` : 'Pick an amount'
+  }
+  const setChip = (pct: number | null) => $$('[data-q]', buy).forEach((b) => b.classList.toggle('is-on', Number(b.dataset.q) === pct))
+  qtyIn.addEventListener('input', () => {
+    const v = parseUnits(qtyIn.value, dec)
+    qtyIn.classList.toggle('is-bad', v === null || v > left || v === 0n)
+    qty = v ?? 0n
+    if (v && v <= left) range.value = String(Math.max(1, Math.round((Number(v) / Number(left)) * 1000)))
+    setChip(null)
+    paint()
+  })
+  range.addEventListener('input', () => {
+    const r = BigInt(range.value)
+    qty = r >= 1000n ? left : (left * r) / 1000n || 1n
+    qtyIn.value = fmtUnits(qty, dec, dec).replace(/,/g, '')
+    qtyIn.classList.remove('is-bad')
+    setChip(r >= 1000n ? 100 : null)
+    paint()
+  })
+  $$<HTMLButtonElement>('[data-q]', buy).forEach((b) => b.addEventListener('click', () => {
+    const p = BigInt(b.dataset.q!)
+    qty = p === 100n ? left : (left * p) / 100n || 1n
+    qtyIn.value = fmtUnits(qty, dec, dec).replace(/,/g, '')
+    range.value = String(Number(p) * 10)
+    qtyIn.classList.remove('is-bad')
+    setChip(Number(p))
+    paint()
+  }))
+  takeBtn.addEventListener('click', async () => {
+    if (!wallets.publicKey) return openWallets()
+    takeBtn.disabled = true
+    const got = qty
+    const sig = await run('Buying', async () => ({ tx: takeTx(wallets.publicKey!, o, got).tx }))
+    takeBtn.disabled = false
+    if (sig) {
+      burst(takeBtn)
+      offers = null
+      heldFor = ''
+      flash = {
+        key: o.key.toBase58(),
+        html: `<div class="done"><b>Yours.</b><span class="mono">${fmtUnits(got, dec)} $${esc(sym)} are in your wallet. <a href="${explorer('tx', sig)}" target="_blank" rel="noopener">See it ↗</a></span></div>`,
+      }
+      renderOffer()
+    }
+  })
+  paint()
+}
+
+// ───────── fee box ─────────
+async function paintFeeBox() {
+  try {
+    const s = await sweepable()
+    $('[data-feebox]').textContent = `${sol(BigInt(s.out), 6)} SOL to sweep`
+  } catch { /* fine */ }
+}
+$('[data-sweep]').addEventListener('click', async () => {
+  const s = await sweepable().catch(() => null)
+  if (!s || s.out <= 0) {
+    toast('Nothing to sweep yet. The fee box only keeps its rent.', 'ok', 3500)
+    return
+  }
+  const sig = await run('Sweeping fees', async () => ({ tx: sweepTx(BigInt(s.out)) }))
+  if (sig) paintFeeBox()
+})
+
+// ───────── start ─────────
+$<HTMLAnchorElement>('[data-home]').href = LANDING_URL
+paintWallet()
+render()
+paintFeeBox()
+setInterval(() => {
+  // keep "time left" honest
+  if (view === 'offers' && $$('.tag--blue').length) renderOffers()
+}, 60_000)

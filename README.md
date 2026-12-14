@@ -29,10 +29,10 @@ against the model, not proven.
 - **Fee:** a fixed rate in basis points, at most `capBps` (1%), set once at deploy. Fees go to a
   program-owned fee box. A plain wallet would let whoever empties it block small trades, because of
   Solana's rent rule.
-- **No admin:** the rate and the fee wallet are constants in the program. On mainnet the program is
-  deployed with no upgrade authority, so nobody can change them. (On devnet it is still upgradeable; see
-  [Devnet](#devnet).) In the model they are a `Config` that no step
-  can change.
+- **No admin:** the rate and the fee wallet are constants in the program, and no instruction changes
+  them. On mainnet the program is upgradeable for now; its upgrade authority will be removed after a short trial, so
+  nobody can change them (see [Mainnet](#mainnet)). On devnet it stays upgradeable (see
+  [Devnet](#devnet)). In the model they are a `Config` that no step can change.
 
 ## What is proved
 

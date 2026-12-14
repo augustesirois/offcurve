@@ -24,8 +24,8 @@ const RENT_MIN: u64 = 329_600; // 128 bytes at 2,575 lamports a byte, as on devn
 const TOKEN: Address = solana_address::address!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const TOKEN22: Address = solana_address::address!("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
 const SYSTEM: Address = solana_address::address!("11111111111111111111111111111111");
-const FEE_BOX: Address = solana_address::address!("RZ3yF32zuaYMJiCYyTFxzxwG7EztTKc8RyrHBgFuKbt");
-const FEE_WALLET: Address = solana_address::address!("6hy4x7KSJEAEhwTU4dMCfhdGLHnxac4fE56puqevuEXZ");
+const FEE_BOX: Address = solana_address::address!("4nM4u1b9sRz7RYNEcgcYhGpGZ1P8N8TjQtPZXusYKARd");
+const FEE_WALLET: Address = solana_address::address!("7NJEQpGyq6W7bSN1G21tCncvqwjEhQjvpVa6WseuQhn8");
 
 // ---------- the model's prices ----------
 

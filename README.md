@@ -174,8 +174,8 @@ These are by design, not hidden. None of them breaks a stated property.
 
 Everything else is refused, including extensions Token-2022 adds later.
 
-**Before deploy.** `FEE_BOX`, `FEE_WALLET` and `FEE_BPS` at the top of the file are placeholders. They
-must be set to the real values. `fee_le_cap` checks the fee against the 1% cap at build time.
+**Deploy settings.** `FEE_BOX`, `FEE_WALLET` and `FEE_BPS` at the top of the file hold the mainnet values.
+`fee_le_cap` checks the fee against the 1% cap at build time.
 
 **Where the program allows a little more than the model:**
 - A buyer may have the tokens sent to any token account of the mint.
@@ -264,14 +264,23 @@ These theorems rest on stated assumptions, not hidden ones:
 - that the compiled bytes match the Lean code. lean-svm's compiler is not verified, and its open
   issues are listed in its repository.
 
+## Mainnet
+
+The program runs on mainnet at `AAhcfd2SvzhgF3TTA6t9UrtBffKgD2aLmBVn9JK3r9a9`. It is not frozen yet: for a
+short trial with small amounts it can still be upgraded, then the upgrade authority will be removed. The
+bytes on chain match `build/otc.so` built from this repository, sha256
+`173803690a20600a89a05366afef1d7c5c8930d1a8e4194028eeda58bb30d0e0`.
+
+- Fee box: `4nM4u1b9sRz7RYNEcgcYhGpGZ1P8N8TjQtPZXusYKARd`. Fee wallet: `7NJEQpGyq6W7bSN1G21tCncvqwjEhQjvpVa6WseuQhn8`.
+- Fee: 0.5% (`FEE_BPS` = 50).
+
 ## Devnet
 
-The program runs on devnet at `FHbMUozk9oghyZxTcdd7F3h2cPnKXekApt11qepzKYjd`. It is still upgradeable there, so
-fixes can go in; it is not frozen. The bytes on chain match `build/otc.so`, sha256
+The program runs on devnet at `FHbMUozk9oghyZxTcdd7F3h2cPnKXekApt11qepzKYjd`. It is upgradeable there. It was
+built with devnet fee addresses, so its bytes differ from the mainnet build only in those addresses; sha256
 `bfedb892388f4e34fb1602de678e96b75046561ac179353a553a14d08785b750`.
 
 - Fee box: `RZ3yF32zuaYMJiCYyTFxzxwG7EztTKc8RyrHBgFuKbt`. Fee wallet: `6hy4x7KSJEAEhwTU4dMCfhdGLHnxac4fE56puqevuEXZ`.
-  Both are devnet test addresses; mainnet will use others.
 - An empty account's rent is 329,600 lamports today (128 bytes at 2,575 lamports a byte). So a sweep can
   take everything in the fee box above that. A client reads the rent with `getMinimumBalanceForRentExemption(0)`.
 - The fee wallet must already hold at least the rent, or a small sweep fails under Solana's rent rule.

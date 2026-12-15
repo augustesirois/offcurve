@@ -1314,8 +1314,11 @@ pingBtn.addEventListener('click', async () => {
 })
 
 // ───────── fee box ─────────
+/** Only the fee wallet itself sees the fee box and its sweep button. */
 async function paintFeeBox() {
-  $('[data-sweep]').hidden = !wallets.publicKey?.equals(FEE_WALLET)
+  const mine = !!wallets.publicKey?.equals(FEE_WALLET)
+  $('[data-feeline]').hidden = !mine
+  if (!mine) return
   try {
     const s = await sweepable()
     $('[data-feebox]').textContent = `${sol(BigInt(s.out), 6)} SOL`

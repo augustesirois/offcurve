@@ -299,7 +299,13 @@ OTC_KEYS=<folder with funder.json, program.json, feebox.json> node run.mjs 100 7
 
 [mcp/](mcp) is an MCP server that lets AI agents use the desk: find offers, sell at a fixed price, buy
 with a price limit, and cancel. It returns unsigned transactions only, and its `about` tool reads the
-program's code hash and upgrade authority from chain. See [mcp/README.md](mcp/README.md).
+program's code hash and upgrade authority from chain. It is hosted at `https://offcurve.trade/mcp`:
+
+```bash
+claude mcp add --transport http offcurve https://offcurve.trade/mcp
+```
+
+See [offcurve.trade/agents](https://offcurve.trade/agents) and [mcp/README.md](mcp/README.md).
 
 ## The web page
 

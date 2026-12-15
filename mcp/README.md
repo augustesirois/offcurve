@@ -6,7 +6,22 @@ Agents can find offers, sell a bag at a fixed SOL price, buy all or part of an o
 It returns **unsigned transactions only**. It never asks for, holds or accepts a private key. The user's
 own wallet signs every transaction.
 
-## Setup
+## Connect (hosted)
+
+The hosted server is at `https://offcurve.trade/mcp` (Streamable HTTP, no sign-in, mainnet). It only
+reads and builds: it cannot sign or send.
+
+```bash
+claude mcp add --transport http offcurve https://offcurve.trade/mcp
+codex mcp add offcurve --url https://offcurve.trade/mcp
+```
+
+More at [offcurve.trade/agents](https://offcurve.trade/agents).
+
+## Run it yourself (stdio)
+
+The local server has the same tools plus `send_signed_transaction`, and runs on mainnet or devnet with
+your own RPC.
 
 ```json
 {
@@ -39,7 +54,7 @@ Run `npm install` in `mcp/` first. Settings:
 | `make_offer` | Unsigned: escrow tokens at a fixed price (`price_per_token_sol` or `total_price_sol`) |
 | `buy` | Unsigned: buy from an offer. `max_total_sol` is required |
 | `cancel_offer` | Unsigned: close an offer, getting back the unsold tokens and the rent |
-| `send_signed_transaction` | Sends a transaction the user's wallet already signed. It accepts only transactions that call offcurve |
+| `send_signed_transaction` | Local server only. Sends a transaction the user's wallet already signed. It accepts only transactions that call offcurve |
 
 `make_offer` returns a transaction already signed by a fresh, one-off offer key made on the spot,
 because the offer account has to sign its own creation. That key controls nothing afterwards and is
@@ -71,3 +86,10 @@ evaluate_program {
 ```
 
 Or rebuild it yourself from the repository with `scripts/test.sh`, and compare the sha256 of `build/otc.so`.
+
+## Layout
+
+- `src/tools.mjs`: the tools, shared by both servers.
+- `src/server.mjs`: the local server (stdio).
+- `src/http.mjs` and `src/vercel.mjs`: the hosted server, stateless. `npm run bundle` builds it into one
+  file, `dist/mcp.mjs`, which is deployed as `api/mcp.mjs` on the site.

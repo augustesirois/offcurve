@@ -58,6 +58,14 @@
   ],
   "rewrites": [
     {
+      "source": "/mcp",
+      "destination": "/api/mcp"
+    },
+    {
+      "source": "/agents",
+      "destination": "/agents/"
+    },
+    {
       "source": "/",
       "has": [
         {

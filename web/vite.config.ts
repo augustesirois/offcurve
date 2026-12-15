@@ -50,7 +50,7 @@ export default defineConfig(({ mode }) => ({
     target: 'es2022',
     chunkSizeWarningLimit: 700,
     rollupOptions: {
-      input: { main: root + 'index.html', app: root + 'app/index.html' },
+      input: { main: root + 'index.html', app: root + 'app/index.html', agents: root + 'agents/index.html' },
     },
   },
   define: { 'process.env': {} },

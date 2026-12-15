@@ -24,5 +24,12 @@
     "@solana/spl-token": "^0.4.15",
     "@solana/web3.js": "^1.99.0",
     "zod": "^4.6.7"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "bundle": "esbuild src/vercel.mjs --bundle --platform=node --target=node20 --format=esm --outfile=dist/mcp.mjs --legal-comments=none --banner:js=\"import { createRequire as __cr } from 'node:module'; import { fileURLToPath as __fu } from 'node:url'; import { dirname as __dn } from 'node:path'; const require = __cr(import.meta.url); const __filename = __fu(import.meta.url); const __dirname = __dn(__filename);\""
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

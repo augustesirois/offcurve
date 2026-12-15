@@ -334,6 +334,8 @@ main, .foot { position: relative; z-index: 2; }
 .foot { background: var(--ink); color: var(--paper); padding: 22px var(--pad) 0; overflow: hidden; }
 .foot__row { display: flex; justify-content: space-between; gap: 18px; flex-wrap: wrap; font-size: 11px; color: var(--grey); }
 .foot__row span:first-child { color: var(--paper); }
+.foot__link { color: var(--mint); text-decoration: none; }
+.foot__link:hover { text-decoration: underline; }
 .foot__word {
   font-family: var(--f-mono); font-size: 19.4vw; line-height: 0.72; margin: 4vh 0 -1.2vw -0.06em; color: var(--blue);
   letter-spacing: -0.04em; white-space: nowrap;

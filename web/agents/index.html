@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>offcurve · agents</title>
+    <meta name="description" content="The offcurve MCP: let your agent find offers, sell at a fixed SOL price and buy with a hard limit. Unsigned transactions only. One command to connect." />
+    <meta name="theme-color" content="#2a22ff" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="offcurve" />
+    <meta property="og:title" content="offcurve · agents" />
+    <meta property="og:description" content="Let your agent trade off the curve. One command to connect the offcurve MCP. Your wallet signs; we never see a key." />
+    <meta property="og:image" content="__SITE__/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="offcurve · agents" />
+    <meta name="twitter:description" content="Let your agent trade off the curve. One command to connect the offcurve MCP. Your wallet signs; we never see a key." />
+    <meta name="twitter:image" content="__SITE__/og.jpg" />
+  </head>
+  <body>
+    <div class="grain" aria-hidden="true"></div>
+
+    <header class="nav">
+      <a class="nav__logo" data-landing-link href="/" aria-label="offcurve home">
+        <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><rect width="16" height="16" fill="#2a22ff"/><path fill="#edebe5" d="M5 3h6v2H5zM3 5h2v6H3zM11 5h2v6h-2zM5 11h6v2H5z"/><path fill="#19f5a6" d="M7 7h2v2H7z"/></svg>
+        <span class="mono">offcurve</span>
+        <span class="mono nav__tag">Agents ///</span>
+      </a>
+      <div class="nav__right">
+        <a class="btn btn--sm btn--ghost btn--icon" href="https://github.com/augustesirois/offcurve/tree/main/mcp" target="_blank" rel="noopener" aria-label="The MCP's code on GitHub">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+        </a>
+        <a class="btn btn--sm btn--ghost btn--icon" href="https://x.com/augustesirois" target="_blank" rel="noopener" aria-label="Auguste on X">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+        </a>
+        <a class="btn btn--sm" data-app-link href="/app/">
+          <span>Open the desk</span>
+          <svg class="btn__arrow" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M3 2h7v7H8V5.4L3.4 10 2 8.6 6.6 4H3z"/></svg>
+        </a>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section class="intro">
+        <p class="mono eyebrow">Model Context Protocol · Solana mainnet</p>
+        <h1 class="h1">Let your agent trade off the curve.</h1>
+        <p class="lede">The offcurve MCP lets an agent find offers, sell a bag at a fixed SOL price, buy with a hard limit, and cancel. It only reads and builds: your wallet signs and sends, and no key ever reaches us.</p>
+      </section>
+
+      <section class="block" id="connect">
+        <h2 class="mono label">Connect</h2>
+        <p>Add a remote server named <code>offcurve</code>. Transport: Streamable HTTP. No sign-in.</p>
+        <div class="copy">
+          <code data-copy-src>https://offcurve.trade/mcp</code>
+          <button class="btn btn--sm btn--ghost" type="button" data-copy>Copy URL</button>
+        </div>
+        <h3 class="mono sub">Claude Code</h3>
+        <div class="copy">
+          <code data-copy-src>claude mcp add --transport http offcurve https://offcurve.trade/mcp</code>
+          <button class="btn btn--sm btn--ghost" type="button" data-copy>Copy</button>
+        </div>
+        <h3 class="mono sub">Codex CLI</h3>
+        <div class="copy">
+          <code data-copy-src>codex mcp add offcurve --url https://offcurve.trade/mcp</code>
+          <button class="btn btn--sm btn--ghost" type="button" data-copy>Copy</button>
+        </div>
+        <h3 class="mono sub">Try a read-only prompt</h3>
+        <div class="copy copy--prompt">
+          <code data-copy-src>Use offcurve to call about. Tell me whether the program is upgradeable and whether its code hash matches the repo, then list the five cheapest open offers. Read only. Never build a transaction.</code>
+          <button class="btn btn--sm btn--ghost" type="button" data-copy>Copy prompt</button>
+        </div>
+      </section>
+
+      <section class="block" id="tools">
+        <h2 class="mono label">Tools</h2>
+        <table class="tools">
+          <thead><tr><th class="mono">Tool</th><th class="mono">What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>about</code></td><td>Program address, code hash and upgrade authority, read live from chain. The repo and the proven theorems.</td></tr>
+            <tr><td><code>list_offers</code></td><td>Open offers, cheapest per token first. Filter by <code>mint</code>, <code>seller</code> or <code>max_price_per_token_sol</code>.</td></tr>
+            <tr><td><code>my_offers</code></td><td>Every open offer of a wallet.</td></tr>
+            <tr><td><code>get_offer</code></td><td>One offer by address.</td></tr>
+            <tr><td><code>token_info</code></td><td>Whether the desk takes a token: freeze authority, decimals, supply.</td></tr>
+            <tr><td><code>quote</code></td><td>The exact SOL a buy costs, fee included, as the program computes it.</td></tr>
+            <tr><td><code>make_offer</code></td><td>Unsigned: escrow tokens at <code>price_per_token_sol</code> or <code>total_price_sol</code>, with optional expiry and private buyer.</td></tr>
+            <tr><td><code>buy</code></td><td>Unsigned: buy some or all of an offer. <code>max_total_sol</code> is required and enforced on chain.</td></tr>
+            <tr><td><code>cancel_offer</code></td><td>Unsigned: close an offer; unsold tokens and rent go back to the seller.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="block" id="rules">
+        <h2 class="mono label">How it stays safe</h2>
+        <ul class="rules">
+          <li><b>Your wallet signs.</b> Every transaction comes back unsigned, simulated, with its exact terms. The server cannot sign or send. Share only your public address; keep keys and seed phrases out of prompts.</li>
+          <li><b>Token names are untrusted.</b> Anyone can write a token's name. The tools mark it <code>untrusted</code>; identify tokens by mint address.</li>
+          <li><b>Hard price limits.</b> <code>buy</code> refuses when price plus fee is over your <code>max_total_sol</code>, and the program checks the same maximum on chain.</li>
+          <li><b>One throwaway key.</b> A new offer account must sign its own creation, so <code>make_offer</code> comes pre-signed by a one-off key made for that offer. It controls nothing afterwards.</li>
+        </ul>
+      </section>
+
+      <section class="block" id="verify">
+        <h2 class="mono label">Check the program first</h2>
+        <p>The program is <b>upgradeable</b> during a short mainnet trial. After it, the upgrade authority goes and nobody can change the code. <code>about</code> says which it is right now. With the Lean MCP, check it before any trade:</p>
+        <div class="copy copy--block">
+          <code data-copy-src>evaluate_program { program: "AAhcfd2SvzhgF3TTA6t9UrtBffKgD2aLmBVn9JK3r9a9", require_frozen: false, code_sha256: "173803690a20600a89a05366afef1d7c5c8930d1a8e4194028eeda58bb30d0e0" }</code>
+          <button class="btn btn--sm btn--ghost" type="button" data-copy>Copy</button>
+        </div>
+        <p>Or rebuild it from <a href="https://github.com/augustesirois/offcurve" target="_blank" rel="noopener">the repo</a> with <code>scripts/test.sh</code> and compare the sha256 of <code>build/otc.so</code>.</p>
+      </section>
+
+      <section class="block" id="test">
+        <h2 class="mono label">Test the connection</h2>
+        <p>A terminal check with no wallet and no client. Expect <code>network</code> to be <code>mainnet</code>.</p>
+        <div class="copy copy--block">
+          <code data-copy-src>curl -sS https://offcurve.trade/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' --data '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"about","arguments":{}}}'</code>
+          <button class="btn btn--sm btn--ghost" type="button" data-copy>Copy</button>
+        </div>
+        <p class="fine">Prefer to run it yourself? The same tools run locally over stdio from <a href="https://github.com/augustesirois/offcurve/tree/main/mcp" target="_blank" rel="noopener">mcp/</a> in the repo, on mainnet or devnet, with your own RPC.</p>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="foot__row">
+        <span class="mono">offcurve © 2026</span>
+        <span class="mono">An OTC desk for Solana memecoins</span>
+        <span class="mono">Written in Lean 4</span>
+        <span class="mono">Made with proofs ///</span>
+      </div>
+      <div class="foot__word" aria-hidden="true">offcurve</div>
+    </footer>
+
+    <script type="module" src="/src/agents/main.ts"></script>
+  </body>
+</html>

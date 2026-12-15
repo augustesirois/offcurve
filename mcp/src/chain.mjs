@@ -36,7 +36,9 @@ if (!NETWORKS[NAME]) throw new Error(`OFFCURVE_NETWORK must be mainnet or devnet
 export const NET = { name: NAME, ...NETWORKS[NAME] }
 export const PROGRAM = new PublicKey(NET.program)
 export const FEE_BOX = new PublicKey(NET.feeBox)
-export const conn = new Connection(process.env.OFFCURVE_RPC_URL || NET.rpc, { commitment: 'confirmed' })
+// OFFCURVE_RPC_URL if set; on the hosted server, the site's Helius URL pointed at this network; else the public RPC.
+const helius = process.env.HELIUS_RPC_URL?.replace(/\/\/(devnet|mainnet)\.helius-rpc\.com/, `//${NAME}.helius-rpc.com`)
+export const conn = new Connection(process.env.OFFCURVE_RPC_URL || helius || NET.rpc, { commitment: 'confirmed' })
 
 export const ERRORS = {
   1: 'This offer is closed.',

@@ -98,7 +98,7 @@
       <!-- TICKER -->
       <section class="ticker" aria-label="What the desk doesn't have">
         <div class="ticker__track mono" data-ticker>
-          <span>No bonding curve</span><b>✕</b><span>No pool</span><b>✕</b><span>No slippage</span><b>✕</b><span>No admin key</span><b>✕</b><span>No sorry</span><b>✕</b>
+          <span>No bonding curve</span><b>✕</b><span>No pool</span><b>✕</b><span>No slippage</span><b>✕</b><span>No middleman</span><b>✕</b><span>No sorry</span><b>✕</b>
         </div>
       </section>
 
@@ -151,7 +151,7 @@
             <article class="step" data-step="3">
               <div class="step__num">04</div>
               <h2 class="step__title" data-split>Changed your mind?</h2>
-              <p class="step__text">Cancel any time, expired or not, half sold or not. Every unsold token comes back, and so does the rent. Nobody can block it, us included.</p>
+              <p class="step__text">Cancel any time, expired or not, half sold or not. Every unsold token comes back, and so does the rent. Nothing in the program can block it.</p>
               <dl class="ticket mono">
                 <div><dt>Cancel</dt><dd>#7xQ2…k9Fd</dd></div>
                 <div><dt>Back to you</dt><dd>750,000 $PIXEL</dd></div>
@@ -209,7 +209,7 @@
               <li data-rule><span class="rules__tick mono">[ ]</span><p>Slices are priced exactly and rounded up for the seller, so dust tricks don't pay.</p><code>cost_split</code></li>
               <li data-rule><span class="rules__tick mono">[ ]</span><p>The seller can always cancel. Nobody else can.</p><code>cancel_succeeds_iff</code></li>
               <li data-rule><span class="rules__tick mono">[ ]</span><p>A private offer sells only to its wallet. An expired offer doesn't sell at all.</p><code>private_taker · expired_untakeable</code></li>
-              <li data-rule><span class="rules__tick mono">[ ]</span><p>The fee never goes over 1% and only ever goes to one fixed wallet. There is no admin.</p><code>fee_le_cap · feeBox_out</code></li>
+              <li data-rule><span class="rules__tick mono">[ ]</span><p>The fee never goes over 1% and only ever goes to one fixed wallet. No setting can change that.</p><code>fee_le_cap · feeBox_out</code></li>
             </ol>
           </div>
 
@@ -223,7 +223,7 @@
           <div class="stat" data-reveal="card"><b data-count="486">0</b><span class="mono">declarations checked</span></div>
           <div class="stat" data-reveal="card"><b data-count="3">0</b><span class="mono">axioms, the standard ones</span></div>
           <div class="stat" data-reveal="card"><b>0</b><span class="mono">sorry</span></div>
-          <div class="stat" data-reveal="card"><b>0</b><span class="mono">admin keys</span></div>
+          <div class="stat" data-reveal="card"><b>1%</b><span class="mono">fee cap, proven</span></div>
         </div>
 
         <div class="wrap proof__fine"><p class="fine mono">
@@ -239,7 +239,7 @@
         <div class="wrap fee__wrap">
           <p class="label mono" data-reveal="label">The fee /// the whole story</p>
           <div class="fee__big" aria-label="0.5 percent" data-fee-big>0.5%</div>
-          <p class="fee__text" data-reveal="text">Buyers pay 0.5% on top. Sellers get their full price, down to the last lamport. The program can never charge more than 1%, and there's no admin key to change that.</p>
+          <p class="fee__text" data-reveal="text">Buyers pay 0.5% on top. Sellers get their full price, down to the last lamport. The program can never charge more than 1%, and no setting can change that.</p>
         </div>
       </section>
 
@@ -251,7 +251,7 @@
             <details class="qa" data-reveal="text"><summary data-cursor="read"><span>Is this a DEX?</span><i aria-hidden="true"></i></summary><p>No, it's a desk. One seller, one price, as many buyers as it takes.</p></details>
             <details class="qa" data-reveal="text"><summary data-cursor="read"><span>What if nobody buys?</span><i aria-hidden="true"></i></summary><p>Then nothing happens. Cancel whenever you like and your tokens come home, rent included.</p></details>
             <details class="qa" data-reveal="text"><summary data-cursor="read"><span>Which coins work?</span><i aria-hidden="true"></i></summary><p>SPL Token and Token-2022 coins with no freeze authority and no transfer fees or hooks. Pump.fun coins fit.</p></details>
-            <details class="qa" data-reveal="text"><summary data-cursor="read"><span>Can anyone freeze my tokens?</span><i aria-hidden="true"></i></summary><p>No. There's no admin. On mainnet the program gets frozen too, so not even the person who wrote it can change it.</p></details>
+            <details class="qa" data-reveal="text"><summary data-cursor="read"><span>Can anyone freeze my tokens?</span><i aria-hidden="true"></i></summary><p>No. The desk refuses any token that has a freeze authority, and the program has no admin switch. It can still be upgraded during the short mainnet trial. After that it gets frozen, and then nobody can change it, not even the person who wrote it.</p></details>
             <details class="qa" data-reveal="text"><summary data-cursor="read"><span>Why “offcurve”?</span><i aria-hidden="true"></i></summary><p>Two jokes in one word. Your trade happens off the bonding curve, and your tokens wait in an off-curve address. We're very proud of it.</p></details>
             <details class="qa" data-reveal="text"><summary data-cursor="read"><span>Is it live?</span><i aria-hidden="true"></i></summary><p>On devnet, with play money. Mainnet comes after plenty of people have tried to break it. You could be one of them.</p></details>
           </div>

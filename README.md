@@ -295,6 +295,12 @@ cd devnet && npm install
 OTC_KEYS=<folder with funder.json, program.json, feebox.json> node run.mjs 100 7
 ```
 
+## Agents
+
+[mcp/](mcp) is an MCP server that lets AI agents use the desk: find offers, sell at a fixed price, buy
+with a price limit, and cancel. It returns unsigned transactions only, and its `about` tool reads the
+program's code hash and upgrade authority from chain. See [mcp/README.md](mcp/README.md).
+
 ## The web page
 
 [web/](web) holds two pages: a landing page (`index.html`) and the desk itself (`app/index.html`). The desk

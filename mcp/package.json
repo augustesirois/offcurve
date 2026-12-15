@@ -1,0 +1,28 @@
+{
+  "name": "offcurve-mcp",
+  "version": "0.1.0",
+  "description": "MCP tools for offcurve, the Lean-proven OTC desk for Solana tokens. Returns unsigned transactions only.",
+  "type": "module",
+  "bin": {
+    "offcurve-mcp": "src/server.mjs"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/augustesirois/offcurve",
+    "directory": "mcp"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@solana/spl-token": "^0.4.15",
+    "@solana/web3.js": "^1.99.0",
+    "zod": "^4.6.7"
+  }
+}

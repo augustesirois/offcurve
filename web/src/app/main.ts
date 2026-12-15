@@ -6,8 +6,9 @@ import { ScrambleTextPlugin } from 'gsap/ScrambleTextPlugin'
 import { PublicKey, type Keypair, type Transaction } from '@solana/web3.js'
 import {
   conn, cost, fee, fetchOffers, fetchOffer, tokenInfo, holdings, makeTx, takeTx, cancelTx, sweepable, sweepTx,
-  testTokenTx, explain, OFFER_LEN, type Offer, type TokenInfo, type Holding,
+  testTokenTx, explain, OFFER_LEN, FEE_WALLET, type Offer, type TokenInfo, type Holding,
 } from './chain'
+import { getAssociatedTokenAddressSync } from '@solana/spl-token'
 import { wallets } from './wallet'
 import { eventsFor, markSoldOut, chrono, NoHistory, type Ev } from './history'
 import { LANDING_URL } from '../shared/config'
@@ -25,33 +26,49 @@ const short = (k: PublicKey | string) => {
   return `${s.slice(0, 4)}…${s.slice(-4)}`
 }
 
-/** Base units → a readable number, at most `maxFrac` decimals (more for tiny amounts). */
+/** Base units → a readable number, rounded to at most `maxFrac` decimals (more for tiny amounts, so they
+ *  never show as 0). */
 function fmtUnits(v: bigint, dec: number, maxFrac = 4): string {
   const base = 10n ** BigInt(dec)
-  const int = v / base
-  const frac = v % base
-  let fs = dec ? frac.toString().padStart(dec, '0') : ''
-  let keep = maxFrac
-  if (int === 0n && frac > 0n) keep = Math.max(maxFrac, fs.search(/[1-9]/) + 3)
-  fs = fs.slice(0, keep).replace(/0+$/, '')
+  const fs0 = dec ? (v % base).toString().padStart(dec, '0') : ''
+  let keep = Math.min(maxFrac, dec)
+  if (v < base && v > 0n) keep = Math.min(dec, Math.max(keep, fs0.search(/[1-9]/) + 3))
+  const step = 10n ** BigInt(dec - keep)
+  const r = ((v + step / 2n) / step) * step // round half up at the last digit shown
+  const int = r / base
+  const fs = dec ? (r % base).toString().padStart(dec, '0').slice(0, keep).replace(/0+$/, '') : ''
   return int.toLocaleString('en-US') + (fs ? '.' + fs : '')
 }
 const sol = (l: bigint, maxFrac = 4) => fmtUnits(l, 9, maxFrac)
 
 /**
- * Commas: "1,000,000" or "1,000.5" group thousands; a single comma with other than three digits after it is
- * a decimal comma ("0,5" is 0.5). "1,500" could be either, so it is refused (see `commaAmbiguous`), never guessed:
- * reading a decimal comma as a thousands separator would ask ten or a thousand times the price.
+ * One rule, the one the page itself shows numbers in: a dot is the decimal point, and commas only group
+ * thousands ("1,000", "66,667", "1,000,000.5"). Anything else with a comma ("2,5") is refused with
+ * NUMBER_RULE, never guessed.
  */
 function normalize(s: string): string | null {
   const t = s.trim().replace(/[_\s]/g, '')
   if (!t.includes(',')) return t
-  if (t.includes('.')) return /^\d{1,3}(,\d{3})+(\.\d*)?$/.test(t) ? t.replace(/,/g, '') : null
-  if (/^\d{1,3}(,\d{3}){2,}$/.test(t)) return t.replace(/,/g, '')
-  if (/^\d*,\d+$/.test(t) && !/^\d{1,3},\d{3}$/.test(t)) return t.replace(',', '.')
-  return null
+  return /^\d{1,3}(,\d{3})+(\.\d*)?$/.test(t) ? t.replace(/,/g, '') : null
 }
-const commaAmbiguous = (s: string) => /^\s*\d{1,3},\d{3}\s*$/.test(s)
+const NUMBER_RULE = 'Use a dot for decimals (2.5). Commas only group thousands (1,000).'
+const badComma = (s: string) => s.includes(',') && normalize(s) === null
+/** "1.000" or "2.500" reads as 1 or 2.5 here, but as a thousand in much of Europe: say how it was read. */
+function dotWarning(s: string): string {
+  const t = s.trim()
+  if (!/^\d{1,3}\.\d{3}$/.test(t)) return ''
+  const [i, f] = t.split('.')
+  return `Read as ${t.replace(/0+$/, '').replace(/\.$/, '')}, not ${(Number(i) * 1000 + Number(f)).toLocaleString('en-US')}.`
+}
+
+/** A typed number as a fraction [num, den], with no limit on decimals; null if it isn't one. */
+function parseFrac(s: string): [bigint, bigint] | null {
+  const t = normalize(s)
+  if (t === null || !/^\d*\.?\d*$/.test(t) || t === '' || t === '.') return null
+  const [i, f = ''] = t.split('.')
+  return [BigInt((i || '0') + f), 10n ** BigInt(f.length)]
+}
+const WSOL = 'So11111111111111111111111111111111111111112'
 
 /** A typed number → base units, or null if it isn't one (or has more decimals than the token). */
 function parseUnits(s: string, dec: number): bigint | null {
@@ -221,7 +238,7 @@ function paintWallet() {
   const pk = wallets.publicKey
   walletBtn.classList.toggle('is-on', !!pk)
   walletBtn.innerHTML = pk
-    ? `${short(pk)}${balance !== null ? ` · <span class="bal">${sol(balance, 2)} SOL</span>` : ''}`
+    ? `${short(pk)}${balance !== null ? ` · <span class="bal">${sol(balance, 3)} SOL</span>` : ''}`
     : 'Connect wallet'
 }
 
@@ -290,6 +307,7 @@ wallets.onChange(() => {
   }
   paintWallet()
   refreshBalance()
+  paintFeeBox()
   render()
 })
 
@@ -405,7 +423,7 @@ function card(o: Offer, info: TokenInfo | null, cta = 'Open offer') {
     <div class="card__top">
       <div class="card__id">
         <img class="tok__pic" src="${tokenPic(o.mint)}" alt="" />
-        <div class="card__sym" title="$${esc(sym)}">$${esc(sym)}</div>
+        <div><div class="card__sym" title="$${esc(sym)}">$${esc(sym)}</div><span class="tok__mint mono" title="${o.mint.toBase58()}">mint ${short(o.mint)}</span></div>
       </div>
       <div class="card__tags mono">${tags(o)}</div>
     </div>
@@ -499,8 +517,8 @@ document.addEventListener('click', (e) => {
 
 // ───────── sell ─────────
 const form = $<HTMLFormElement>('[data-form="sell"]')
-const sellState: { token: TokenInfo | null; have: bigint | null; exp: number; priv: boolean; held: Holding[] } = {
-  token: null, have: null, exp: 0, priv: false, held: [],
+const sellState: { token: TokenInfo | null; have: bigint | null; exp: number; priv: boolean; held: Holding[]; mode: 'lot' | 'each' } = {
+  token: null, have: null, exp: 0, priv: false, held: [], mode: 'lot',
 }
 const inp = (n: string) => form.elements.namedItem(n) as HTMLInputElement
 let heldFor = ''
@@ -516,6 +534,7 @@ function resetSell() {
   $('[data-have]').textContent = ''
   $('[data-err]').textContent = ''
   $$('.is-bad', form).forEach((e) => e.classList.remove('is-bad'))
+  setPriceMode('lot')
   markToken()
   paintTicket()
 }
@@ -577,19 +596,24 @@ function markToken() {
 
 /** `tries` > 1 for a mint made a moment ago, which the RPC may not show yet. */
 async function pickToken(mint: PublicKey, tries = 1) {
+  if (mint.toBase58() === WSOL) {
+    $('[data-err]').textContent = "That's wrapped SOL. The desk sells tokens for SOL, so pick a token instead."
+    return
+  }
   let info: TokenInfo | null = null
   for (let i = 0; i < tries && !info; i++) {
     if (i) await new Promise((r) => setTimeout(r, 1500))
     info = await tokenInfo(mint).catch(() => null)
   }
   if (!info) {
-    toast("That isn't a token mint on devnet.", 'err', 4000)
+    $('[data-err]').textContent = "That address isn't a token on devnet. Check you copied the mint address."
     return
   }
   if (!info.ok) {
-    toast("This token has a freeze authority, so the desk won't take it.", 'err', 5000)
+    $('[data-err]').textContent = "This token has a freeze authority: someone could freeze it in the vault, so the desk won't take it."
     return
   }
+  $('[data-err]').textContent = ''
   sellState.token = info
   const h = sellState.held.find((x) => x.mint.equals(mint))
   sellState.have = h ? h.amount : null
@@ -602,7 +626,17 @@ async function pickToken(mint: PublicKey, tries = 1) {
 function readSell() {
   const t = sellState.token
   const amount = t ? parseUnits(inp('amount').value, t.decimals) : null
-  const price = parseUnits(inp('price').value, 9)
+  let price: bigint | null = null
+  if (sellState.mode === 'lot') price = parseUnits(inp('price').value, 9)
+  else {
+    // per token: the lot costs ⌈per-token × amount⌉ lamports, rounded up for the seller
+    const f = parseFrac(inp('price').value)
+    if (f && t && amount) {
+      const num = f[0] * 1_000_000_000n * amount
+      const den = f[1] * 10n ** BigInt(t.decimals)
+      price = (num + den - 1n) / den
+    }
+  }
   let taker: PublicKey | null = null
   let takerBad = false
   if (sellState.priv) {
@@ -616,16 +650,36 @@ function paintTicket(flash = false) {
   const set = (k: string, v: string) => { $(`[data-p="${k}"]`).textContent = v }
   const amtText = t && amount ? fmtUnits(amount, t.decimals, 4) : '0'
   const el = $('[data-p="amount"]')
+  // a scramble still running from an earlier pick would finish on the old number: stop it first
+  gsap.killTweensOf(el)
   if (flash && !reduced) gsap.to(el, { duration: 0.5, scrambleText: { text: amtText, chars: '0123456789' } })
   else el.textContent = amtText
+  const hint = (k: string, v: string) => { $(`[data-hint="${k}"]`).textContent = v }
+  hint('amount', badComma(inp('amount').value) ? NUMBER_RULE : dotWarning(inp('amount').value))
+  hint('price', badComma(inp('price').value) ? NUMBER_RULE : dotWarning(inp('price').value))
   set('sym', t ? `$${t.symbol}` : '$TOKEN')
   set('price', price ? `${sol(price)} SOL for the lot` : '— SOL for the lot')
   set('each', t && amount && price && amount > 0n ? `${each(price, amount, t.decimals)} SOL a token` : '—')
   set('ends', sellState.exp ? new Date(Date.now() + sellState.exp * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : 'never')
   set('who', sellState.priv ? (inp('taker').value.trim() ? short(inp('taker').value.trim()) : 'one wallet') : 'anyone')
   set('get', price ? `${sol(price)} SOL, all of it` : '—')
-  $('[data-each]').textContent = t && amount && price && amount > 0n ? `= ${each(price, amount, t.decimals)} SOL a token` : '—'
+  $('[data-each]').textContent = !(t && amount && price && amount > 0n) ? '—'
+    : sellState.mode === 'lot' ? `= ${each(price, amount, t.decimals)} SOL a token`
+    : `= ${sol(price)} SOL for all ${fmtUnits(amount, t.decimals, 4)}`
 }
+
+function setPriceMode(m: 'lot' | 'each') {
+  sellState.mode = m
+  $$<HTMLButtonElement>('[data-mode]').forEach((b) => b.classList.toggle('is-on', b.dataset.mode === m))
+  $('[data-priceunit]').textContent = m === 'lot' ? 'SOL' : 'SOL each'
+}
+$$<HTMLButtonElement>('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+  if (sellState.mode === b.dataset.mode) return
+  inp('price').value = ''
+  setPriceMode(b.dataset.mode as 'lot' | 'each')
+  inp('price').focus()
+  paintTicket()
+}))
 
 form.addEventListener('input', (e) => {
   const tgt = e.target as HTMLInputElement
@@ -634,7 +688,12 @@ form.addEventListener('input', (e) => {
   if (tgt.name === 'mint') {
     const v = tgt.value.trim()
     if (v.length >= 32) {
-      try { pickToken(new PublicKey(v)) } catch { tgt.classList.add('is-bad') }
+      try { pickToken(new PublicKey(v)) } catch {
+        tgt.classList.add('is-bad')
+        $('[data-err]').textContent = "That isn't a mint address. It should look like 7xQ2…k9Fd, 32 to 44 letters and numbers."
+      }
+    } else if (v) {
+      $('[data-err]').textContent = 'Keep pasting: a mint address is 32 to 44 characters.'
     }
   }
   paintTicket()
@@ -676,12 +735,14 @@ form.addEventListener('submit', async (e) => {
   }
   if (!wallets.publicKey) return openWallets()
   if (!t) return void (err.textContent = 'Pick a token first.')
-  if (commaAmbiguous(inp('amount').value)) return bad('amount', 'Use a dot for decimals: 1.5, or 1500 for fifteen hundred.')
-  if (!amount || amount <= 0n) return bad('amount', 'How many tokens? A number above zero.')
+  if (badComma(inp('amount').value)) return bad('amount', NUMBER_RULE)
+  if (!amount || amount <= 0n) return bad('amount', `How many tokens? A number above zero, with at most ${t.decimals} decimals.`)
   if (sellState.have !== null && amount > sellState.have) return bad('amount', `You only have ${fmtUnits(sellState.have, t.decimals)}.`)
   if (amount >= 1n << 64n) return bad('amount', "That's more than the desk can count.")
-  if (commaAmbiguous(inp('price').value)) return bad('price', 'Use a dot for decimals: 1.5, or 1500 for fifteen hundred.')
-  if (!price || price <= 0n) return bad('price', 'What do you want for it? A price above zero.')
+  if (badComma(inp('price').value)) return bad('price', NUMBER_RULE)
+  if (!price || price <= 0n) return bad('price', sellState.mode === 'each' && parseFrac(inp('price').value)
+    ? 'That comes to less than one lamport for the lot. Raise the price.'
+    : 'What do you want for it? A price above zero, at most 9 decimals.')
   if (price >= 1n << 64n) return bad('price', "That's more SOL than exists.")
   if (takerBad) return bad('taker', "That isn't a wallet address.")
   if (taker && taker.equals(wallets.publicKey)) return bad('taker', "That's you. Pick their wallet.")
@@ -694,8 +755,11 @@ form.addEventListener('submit', async (e) => {
       expiry: sellState.exp ? Math.floor(Date.now() / 1000) + sellState.exp : null, taker,
     })
     offerKey = offer.publicKey
+    // if the page reloads before this finishes, the next load checks whether the offer went through
+    localStorage.setItem(PENDING, JSON.stringify({ key: offer.publicKey.toBase58(), at: Date.now() }))
     return { tx, extra: [offer] }
   })
+  localStorage.removeItem(PENDING)
   btn.disabled = false
   if (sig && offerKey) {
     burst(btn)
@@ -722,6 +786,23 @@ $('[data-testmint]').addEventListener('click', async (e) => {
     pickToken(mintKey, 5)
   }
 })
+
+const PENDING = 'offcurve.pending'
+/** An offer being locked when the page reloaded: tell the seller whether it went through, so they don't lock twice. */
+async function checkPending() {
+  let p: { key: string; at: number } | null = null
+  try { p = JSON.parse(localStorage.getItem(PENDING) ?? 'null') } catch { /* nothing to check */ }
+  if (!p) return
+  if (Date.now() - p.at > 30 * 60_000) return localStorage.removeItem(PENDING)
+  let o: Offer | null = null
+  for (let i = 0; i < 4 && !o; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 2500))
+    o = await fetchOffer(new PublicKey(p.key)).catch(() => null)
+  }
+  localStorage.removeItem(PENDING)
+  if (o) toast(`Your offer from before the reload is live. <a href="?o=${p.key}">See it</a>. No need to lock it again.`, 'ok', 15000)
+  else toast("The offer you were locking before the reload didn't go through. Your tokens are still in your wallet.", 'busy', 10000)
+}
 
 // ───────── one offer ─────────
 /** A message to show once, at the top of the offer's side column, on its next paint. */
@@ -765,7 +846,15 @@ async function renderOffer() {
   paintOffer(box, o, info, fresh, vault)
 }
 
+const endsText = (o: Offer) => o.expiry === null ? 'never' : expired(o) ? 'ended'
+  : `${new Date(o.expiry * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · ${timeLeft(o.expiry)}`
+
+/** What the open offer page shows, to notice when the chain has moved on. */
+let shown: { key: string; sold: bigint; o: Offer } | null = null
+let buying = false
+
 function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: boolean, vaultRent: number) {
+  shown = { key: o.key.toBase58(), sold: o.sold, o }
   const me = wallets.publicKey
   const dec = o.decimals
   const left = o.amount - o.sold
@@ -820,17 +909,20 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
             <input class="input input--big" data-qty inputmode="decimal" value="${fmtUnits(left, dec, dec).replace(/,/g, '')}" aria-label="How many" />
             <span class="unit mono">$${esc(sym)}</span>
           </div>
-          <input class="range" type="range" min="1" max="1000" value="1000" data-range aria-label="How much of what's left" />
+          <input class="range" type="range" min="1" max="1000" value="250" data-range aria-label="How much of what's left" />
           <div class="chips mono">
-            <button class="chip" data-q="10">10%</button><button class="chip" data-q="25">25%</button>
-            <button class="chip" data-q="50">50%</button><button class="chip is-on" data-q="100">All</button>
+            <button class="chip" data-q="10">10%</button><button class="chip is-on" data-q="25">25%</button>
+            <button class="chip" data-q="50">50%</button><button class="chip" data-q="100">All</button>
           </div>
+          <p class="hint mono" data-qhint></p>
         </div>
         <dl class="sum mono">
           <div><dt>Price</dt><dd data-s="cost">—</dd></div>
           <div><dt>Desk fee, 0.5%</dt><dd data-s="fee">—</dd></div>
+          <div data-ata hidden><dt>Your token account <span class="sum__note">(one time, it stays yours)</span></dt><dd data-s="ata">—</dd></div>
+          <div><dt>Network fee</dt><dd>0.000005 SOL</dd></div>
           <div><dt>You get</dt><dd data-s="get">—</dd></div>
-          <div class="sum__total"><dt>You pay</dt><dd data-s="total">—</dd></div>
+          <div class="sum__total"><dt>You pay, all in</dt><dd data-s="total">—</dd></div>
         </dl>
         <button class="btn btn--lg" data-take>${me ? 'Buy it' : 'Connect to buy'} <span class="btn__arrow">↗</span></button>
         <p class="fine mono">One transaction: your SOL goes to the seller and the tokens come to you, or nothing happens at all.</p>
@@ -845,11 +937,13 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
       <dl class="offer__meta mono" style="margin-top:22px">
         <div><dt>Each</dt><dd>${each(o.price, o.amount, dec)} SOL</dd></div>
         <div>${out ? `<dt>Went for</dt><dd>${sol(o.price)} SOL</dd>` : `<dt>All that's left</dt><dd>${sol(cost(left, o.price, o.amount))} SOL</dd>`}</div>
-        <div><dt>Ends</dt><dd>${o.expiry === null ? 'never' : expired(o) ? 'ended' : `${new Date(o.expiry * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · ${timeLeft(o.expiry)}`}</dd></div>
+        <div><dt>Ends</dt><dd data-ends>${endsText(o)}</dd></div>
         <div><dt>Who can buy</dt><dd>${o.taker ? `only ${short(o.taker)}` : 'anyone'}</dd></div>
         <div><dt>Seller</dt><dd><a href="${explorer('address', o.seller.toBase58())}" target="_blank" rel="noopener">${short(o.seller)} ↗</a></dd></div>
-        <div><dt>Token</dt><dd><a href="${explorer('address', o.mint.toBase58())}" target="_blank" rel="noopener">${esc(info?.name ?? short(o.mint))} ↗</a></dd></div>
+        <div><dt>Token</dt><dd>${esc(info?.name ?? 'No name set')}</dd></div>
+        <div><dt>Mint</dt><dd><a href="${explorer('address', o.mint.toBase58())}" target="_blank" rel="noopener" title="${o.mint.toBase58()}">${short(o.mint)} ↗</a></dd></div>
       </dl>
+      <p class="fine mono">Anyone can make a coin called $${esc(sym)}. Check the mint address is the one you mean.</p>
       <p class="mono label" style="margin:30px 0 12px"><i></i>Share it</p>
       <div class="share">
         <span class="share__url mono">${esc(url)}</span>
@@ -899,18 +993,36 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
   const qtyIn = $<HTMLInputElement>('[data-qty]', buy)
   const range = $<HTMLInputElement>('[data-range]', buy)
   const takeBtn = $<HTMLButtonElement>('[data-take]', buy)
-  let qty = left
+  const NET_FEE = 5000n
+  let ata = 0n // rent for the buyer's token account, if they don't have one for this coin yet
+  let qty = (left * 25n) / 100n || left
+  qtyIn.value = fmtUnits(qty, dec, dec).replace(/,/g, '')
   const paint = () => {
     const ok = qty > 0n && qty <= left
     const c = ok ? cost(qty, o.price, o.amount) : 0n
     const f = fee(c)
+    const all = c + f + ata + NET_FEE
     const s = (k: string, v: string) => { $(`[data-s="${k}"]`, buy).textContent = v }
     s('cost', ok ? `${sol(c, 9)} SOL` : '—')
     s('fee', ok ? `${sol(f, 9)} SOL` : '—')
+    s('ata', `${sol(ata, 9)} SOL`)
+    $('[data-ata]', buy).hidden = ata === 0n
     s('get', ok ? `${fmtUnits(qty, dec)} $${sym}` : '—')
-    s('total', ok ? `${sol(c + f, 9)} SOL` : '—')
+    s('total', ok ? `${sol(all, 9)} SOL` : '—')
     takeBtn.disabled = !ok && !!me
-    if (me) takeBtn.innerHTML = ok ? `Buy for ${sol(c + f, 9)} SOL <span class="btn__arrow">↗</span>` : 'Pick an amount'
+    if (me) {
+      takeBtn.innerHTML = ok ? `Buy for ${sol(all, 6)} SOL <span class="btn__arrow">↗</span>`
+        : qty > left ? `Only ${fmtUnits(left, dec, 2)} left` : 'Type how many to buy'
+    }
+    const raw = qtyIn.value
+    $('[data-qhint]', buy).textContent = badComma(raw) ? NUMBER_RULE : qty > left ? `Only ${fmtUnits(left, dec)} left.` : dotWarning(raw)
+  }
+  if (me) {
+    const mineAta = getAssociatedTokenAddressSync(o.mint, me, false, o.tokProg)
+    Promise.all([conn.getAccountInfo(mineAta), conn.getMinimumBalanceForRentExemption(165)]).then(([a, r]) => {
+      ata = a ? 0n : BigInt(r)
+      if (buy.isConnected) paint()
+    }).catch(() => {})
   }
   const setChip = (pct: number | null) => $$('[data-q]', buy).forEach((b) => b.classList.toggle('is-on', Number(b.dataset.q) === pct))
   qtyIn.addEventListener('input', () => {
@@ -941,8 +1053,19 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
   takeBtn.addEventListener('click', async () => {
     if (!wallets.publicKey) return openWallets()
     takeBtn.disabled = true
+    buying = true
+    // read the offer again first: a tab left open may be showing what was left minutes ago
+    const now = await fetchOffer(o.key).catch(() => o)
+    if (!now || now.sold !== o.sold) {
+      buying = false
+      flash = now ? { key: o.key.toBase58(), html: '<div class="note mono">Someone bought some while you were looking. These are the numbers now.</div>' } : null
+      toast(now ? 'The offer changed while you were looking. Check the new numbers.' : 'This offer just closed: it sold out or the seller took it back.', 'err', 6000)
+      renderOffer()
+      return
+    }
     const got = qty
     const sig = await run('Buying', async () => ({ tx: takeTx(wallets.publicKey!, o, got).tx }))
+    buying = false
     takeBtn.disabled = false
     if (sig) {
       burst(takeBtn)
@@ -1192,9 +1315,10 @@ pingBtn.addEventListener('click', async () => {
 
 // ───────── fee box ─────────
 async function paintFeeBox() {
+  $('[data-sweep]').hidden = !wallets.publicKey?.equals(FEE_WALLET)
   try {
     const s = await sweepable()
-    $('[data-feebox]').textContent = `${sol(BigInt(s.out), 6)} SOL to sweep`
+    $('[data-feebox]').textContent = `${sol(BigInt(s.out), 6)} SOL`
   } catch { /* fine */ }
 }
 $('[data-sweep]').addEventListener('click', async () => {
@@ -1213,8 +1337,39 @@ paintWallet()
 render()
 paintFeeBox()
 poll()
-setInterval(poll, 20_000)
+setInterval(() => {
+  if (document.hidden) return
+  poll()
+  refreshBalance()
+  checkShown()
+}, 20_000)
 setInterval(() => {
   // keep "time left" honest
+  if (document.hidden) return
   if (view === 'offers' && $$('.tag--blue').length) renderOffers()
-}, 60_000)
+  if (view === 'offer' && shown) {
+    const el = $('[data-ends]')
+    if (el) el.textContent = endsText(shown.o)
+  }
+}, 30_000)
+// back to a tab left open: show what is true now, not what was true when it was last looked at
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return
+  refreshBalance()
+  offers = null
+  if (view === 'offer') checkShown()
+  else render()
+})
+checkPending()
+
+/** The open offer page: if the chain moved on (a sale, a close), paint it again. */
+async function checkShown() {
+  if (view !== 'offer' || !shown || buying) return
+  const was = shown
+  const now = await fetchOffer(new PublicKey(was.key)).catch(() => undefined)
+  if (now === undefined || shown !== was || buying) return
+  if (!now || now.sold !== was.sold) {
+    if (now) flash = { key: was.key, html: '<div class="note mono">Someone just bought some. These are the numbers now.</div>' }
+    renderOffer()
+  }
+}

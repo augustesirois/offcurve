@@ -94,15 +94,21 @@
                 <button type="button" class="chip" data-pct="100">All</button>
                 <span class="muted" data-have></span>
               </div>
+              <p class="hint mono" data-hint="amount"></p>
             </fieldset>
 
             <fieldset class="field">
-              <legend class="mono">03 · Price for the lot</legend>
+              <legend class="mono">03 · Price</legend>
+              <div class="chips mono" data-pricemode>
+                <button type="button" class="chip is-on" data-mode="lot">For the whole lot</button>
+                <button type="button" class="chip" data-mode="each">Per token</button>
+              </div>
               <div class="inrow">
                 <input class="input input--big" name="price" inputmode="decimal" placeholder="0" />
-                <span class="unit mono">SOL</span>
+                <span class="unit mono" data-priceunit>SOL</span>
               </div>
               <p class="muted mono" data-each>—</p>
+              <p class="hint mono" data-hint="price"></p>
             </fieldset>
 
             <fieldset class="field">
@@ -126,7 +132,7 @@
 
             <p class="form__err mono" data-err role="alert"></p>
             <button class="btn btn--lg submit" type="submit" data-submit>Lock it <span class="btn__arrow">↗</span></button>
-            <p class="fine mono">You put down <b data-rent>0.0015</b> SOL of rent for the offer and its vault. All of it comes back when the offer closes.</p>
+            <p class="fine mono">You put down <b data-rent>0.0015</b> SOL of rent for the offer and its vault, plus a network fee of about 0.00001 SOL. The rent all comes back when the offer closes.</p>
           </form>
 
           <aside class="preview" aria-label="Offer preview">
@@ -183,7 +189,7 @@
 
     <footer class="foot mono">
       <span>offcurve · devnet, play money only</span>
-      <span class="foot__box">Fee box <b data-feebox>—</b> <button class="link" data-sweep>Sweep to fee wallet</button></span>
+      <span class="foot__box">Desk fees waiting for the desk's fee wallet: <b data-feebox>—</b> <button class="link" data-sweep hidden>Sweep them to my fee wallet</button></span>
       <a href="/" data-home>← Back to the landing</a>
     </footer>
 

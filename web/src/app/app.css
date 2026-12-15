@@ -288,7 +288,8 @@ body { min-height: 100vh; display: flex; flex-direction: column; }
 
 @media (max-width: 900px) {
   .bar { grid-template-columns: 1fr auto; padding: 10px 14px; }
-  .bar__sub, .net { display: none; }
+  .bar__sub { display: none; }
+  .net { padding: 4px 7px; font-size: 10px; gap: 6px; }
   .tabs { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; }
   .tabs a { flex: 1; text-align: center; }
   .wallet-btn { min-width: 0; }
@@ -308,3 +309,8 @@ body { min-height: 100vh; display: flex; flex-direction: column; }
   .net i, .toast__dot, .skeleton { animation: none; }
   .card, .chip, .tabs a { transition: none; }
 }
+
+.hint { margin: 8px 0 0; color: var(--blue); font-size: 11px; min-height: 0; }
+.hint:empty { display: none; }
+.tok__mint { display: block; color: var(--grey); font-size: 10px; letter-spacing: 0.02em; }
+.sum__note { font-size: 10px; color: var(--grey); }

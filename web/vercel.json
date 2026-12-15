@@ -71,6 +71,25 @@
         {
           "type": "host",
           "value": "desk.offcurve.trade"
+        },
+        {
+          "type": "query",
+          "key": "o"
+        },
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|Bot|BOT|facebookexternalhit|WhatsApp|Embedly|Iframely|preview|Preview).*"
+        }
+      ],
+      "destination": "/api/offer"
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "desk.offcurve.trade"
         }
       ],
       "destination": "/app/"

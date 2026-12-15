@@ -350,7 +350,9 @@ main, .foot { position: relative; z-index: 2; }
   /* on narrow screens the corners sit on top of the text; they are decoration, so they go */
   .hud__tl, .hud__bl, .hud__br { display: none; }
   .hero { padding-top: 92px; }
-  .hero__eyebrow { margin: 0; text-align: left; }
+  .hero__eyebrow { margin: 0; text-align: left; position: relative; z-index: 3; width: fit-content; max-width: 100%; background: var(--paper); padding: 3px 6px; margin-left: -6px; }
+  /* on a phone the page scrolls under the bar: give it a solid backing so text never shows through */
+  .nav { background: var(--paper); border-bottom: 1px solid var(--line); padding-top: 10px; padding-bottom: 10px; }
   .hero__title { align-self: end; margin-bottom: 26px; font-size: clamp(46px, 14vw, 80px); }
   .hero__poke { display: none; }
   .step { width: 100%; top: auto; bottom: 0; transform: none; }

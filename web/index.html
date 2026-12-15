@@ -31,9 +31,9 @@
     <div class="loader" aria-hidden="true">
       <div class="loader__box">
         <div class="mono loader__brand">offcurve<span class="blink">_</span></div>
-        <div class="mono loader__line"><span>Checking proofs</span><span class="loader__count">000</span><span>/486</span></div>
+        <div class="mono loader__line"><span>Checking the rules</span><span class="loader__count">000</span><span>/486</span></div>
         <div class="loader__bar"></div>
-        <div class="mono loader__done">✓ 3 axioms, 0 sorry. Let's go.</div>
+        <div class="mono loader__done">✓ Every rule checks out. Let's go.</div>
       </div>
     </div>
 
@@ -98,7 +98,7 @@
       <!-- TICKER -->
       <section class="ticker" aria-label="What the desk doesn't have">
         <div class="ticker__track mono" data-ticker>
-          <span>No bonding curve</span><b>✕</b><span>No pool</span><b>✕</b><span>No slippage</span><b>✕</b><span>No middleman</span><b>✕</b><span>No sorry</span><b>✕</b>
+          <span>No bonding curve</span><b>✕</b><span>No pool</span><b>✕</b><span>No slippage</span><b>✕</b><span>No middleman</span><b>✕</b><span>No hidden fees</span><b>✕</b>
         </div>
       </section>
 
@@ -228,8 +228,10 @@
 
         <div class="wrap proof__fine"><p class="fine mono">
           Fine print, because proofs deserve honesty: the rules are proven for the desk's model, and the program's own
-          take, cancel and sweep are proven to do what the model says. Still on the list: make, end to end, and the
-          compiled bytecode. In Lean, <code>sorry</code> means "trust me, bro". There are none.
+          take, cancel and sweep are proven to do what the model says. Not proven yet: the step that locks your tokens
+          (make) as one whole instruction, which is tested on every build, and the compiled bytecode. The model does
+          prove that locked tokens only ever leave through a sale or your own cancel. In Lean, <code>sorry</code> means
+          "trust me, bro". There are none.
           <a href="#" data-repo-link hidden>Read the proofs ↗</a>
         </p></div>
       </section>

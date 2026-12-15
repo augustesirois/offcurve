@@ -21,14 +21,14 @@ export const conn = new Connection(RPC_URL, { commitment: 'confirmed' })
 // The program's custom errors, in words.
 export const ERRORS: Record<number, string> = {
   1: 'This offer is closed.',
-  2: "An account doesn't match the offer.",
+  2: 'This offer changed or closed. Refresh and try again.',
   3: "The desk doesn't take this token (freeze authority, or transfer fees or hooks).",
   4: 'Amount, price and quantity must be above zero.',
   5: 'This offer is private, for another wallet.',
   6: 'This offer has expired.',
   7: 'Not that many tokens left.',
   8: 'The price moved past your maximum.',
-  9: "The vault isn't right.",
+  9: "The desk couldn't use a vault for this token. Nothing moved.",
   10: "That isn't the desk's fee box.",
 }
 
@@ -324,7 +324,7 @@ export function explain(e: unknown): string {
   const text = String((e as { message?: string })?.message ?? e)
   const logs = (e as { logs?: string[] })?.logs ?? []
   const all = text + '\n' + logs.join('\n')
-  if (/User rejected|rejected the request|denied|cancell?ed/i.test(all)) return 'You cancelled it in your wallet.'
+  if (/User rejected|rejected the request|denied|cancell?ed/i.test(all)) return 'You said no in your wallet, so nothing was sent and nothing changed.'
   if (/AccountNotFound|InvalidAccountForFee/.test(all)) return 'Your wallet has no devnet SOL yet. Get some free at faucet.solana.com.'
   if (/insufficient lamports|InsufficientFundsForFee|insufficient funds for fee/i.test(all)) return 'Not enough SOL for this.'
   if (/InsufficientFundsForRent/i.test(all)) return 'An account would end up below its rent.'
@@ -341,5 +341,8 @@ export function explain(e: unknown): string {
     if (c && ERRORS[Number(c[1])] && /InstructionError/.test(all)) return ERRORS[Number(c[1])]
   }
   if (/blockhash/i.test(all)) return 'It took too long. Try again.'
+  if (/IllegalOwner|InvalidAccountOwner|UninitializedAccount/.test(all)) return 'This offer just closed: it sold out or the seller took it back. Nothing moved.'
+  // never show raw chain output like {"InstructionError":[1,"IllegalOwner"]}
+  if (/InstructionError|^\s*[{[]/.test(text)) return "Something on chain didn't match, so nothing moved. Refresh the page and try again."
   return text.split('\n')[0].slice(0, 160)
 }

@@ -101,7 +101,8 @@ export interface TokenInfo {
   mint: PublicKey
   program: PublicKey
   decimals: number
-  symbol: string
+  symbol: string // the coin's own ticker, or the first 4 letters of its mint when it has none
+  named: boolean // true when the symbol is the coin's own
   name: string
   freezable: boolean
   ok: boolean // the desk would take it (best guess before the program decides)
@@ -144,6 +145,7 @@ async function loadTokenInfo(mint: PublicKey): Promise<TokenInfo | null> {
   return {
     mint, program, decimals, freezable,
     symbol: clean(symbol) || short,
+    named: !!clean(symbol),
     name: clean(name) || `Token ${short}…`,
     ok: !freezable,
   }

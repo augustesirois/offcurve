@@ -849,6 +849,25 @@ async function renderOffer() {
 const endsText = (o: Offer) => o.expiry === null ? 'never' : expired(o) ? 'ended'
   : `${new Date(o.expiry * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · ${timeLeft(o.expiry)}`
 
+/** The words for "Post on X". The link goes after them, and X draws the offer's own picture from it.
+ *  A coin with no ticker gets its mint, never a made-up $cashtag. */
+function postText(o: Offer, info: TokenInfo | null, mine: boolean) {
+  const dec = o.decimals
+  const left = o.amount - o.sold
+  const tok = info?.named ? `$${info.symbol}` : `tokens (mint ${short(o.mint)})`
+  const priceLine = `${each(o.price, o.amount, dec)} SOL each · ${sol(o.price, 6)} SOL for the lot`
+  if (soldOut(o)) {
+    return [`Sold out: all ${fmtUnits(o.amount, dec, 2)} ${tok} found buyers, off the curve.`, '', priceLine, 'Fixed price, no slippage, no chart.'].join('\n')
+  }
+  const head = mine
+    ? `Selling ${fmtUnits(left, dec, 2)} ${tok} off the curve.`
+    : `${fmtUnits(left, dec, 2)} ${tok} for sale, off the curve.`
+  const lines = [head, '', priceLine, 'Buy all of it or a slice. Fixed price, no slippage, no chart.']
+  if (o.expiry !== null && !expired(o)) lines.push(`${timeLeft(o.expiry).replace(/ left$/, "")} left to buy.`)
+  if (o.taker) lines.push('Private: one wallet can buy it.')
+  return lines.join('\n')
+}
+
 /** What the open offer page shows, to notice when the chain has moved on. */
 let shown: { key: string; sold: bigint; o: Offer } | null = null
 let buying = false
@@ -863,9 +882,7 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
   const url = offerUrl(o.key)
   const out = soldOut(o)
   const big = out ? 'Sold out' : fmtUnits(left, dec, 2)
-  const said = out
-    ? `Sold out: ${fmtUnits(o.amount, dec, 2)} $${sym} on the desk, off the curve.`
-    : `${fmtUnits(left, dec, 2)} $${sym} on the desk at ${each(o.price, o.amount, dec)} SOL each. Off the curve, no slippage.`
+  const said = postText(o, info, mine)
   const post = `https://x.com/intent/post?text=${encodeURIComponent(said)}&url=${encodeURIComponent(url)}`
   const forOther = !!(o.taker && !(me && o.taker.equals(me)))
 

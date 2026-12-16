@@ -64,13 +64,6 @@ function normalize(s: string): string | null {
 }
 const NUMBER_RULE = 'Use a dot for decimals (2.5). Commas only group thousands (1,000).'
 const badComma = (s: string) => s.includes(',') && normalize(s) === null
-/** "1.000" or "2.500" reads as 1 or 2.5 here, but as a thousand in much of Europe: say how it was read. */
-function dotWarning(s: string): string {
-  const t = s.trim()
-  if (!/^\d{1,3}\.\d{3}$/.test(t)) return ''
-  const [i, f] = t.split('.')
-  return `Read as ${t.replace(/0+$/, '').replace(/\.$/, '')}, not ${(Number(i) * 1000 + Number(f)).toLocaleString('en-US')}.`
-}
 
 /** A typed number as a fraction [num, den], with no limit on decimals; null if it isn't one. */
 function parseFrac(s: string): [bigint, bigint] | null {
@@ -745,8 +738,8 @@ function paintTicket(flash = false) {
   if (flash && !reduced) gsap.to(el, { duration: 0.5, scrambleText: { text: amtText, chars: '0123456789' } })
   else el.textContent = amtText
   const hint = (k: string, v: string) => { $(`[data-hint="${k}"]`).textContent = v }
-  hint('amount', badComma(inp('amount').value) ? NUMBER_RULE : dotWarning(inp('amount').value))
-  hint('price', badComma(inp('price').value) ? NUMBER_RULE : dotWarning(inp('price').value))
+  hint('amount', badComma(inp('amount').value) ? NUMBER_RULE : '')
+  hint('price', badComma(inp('price').value) ? NUMBER_RULE : '')
   set('sym', t ? `$${t.symbol}` : '$TOKEN')
   set('price', price ? `${sol(price)} SOL for the lot` : '— SOL for the lot')
   set('each', t && amount && price && amount > 0n ? `${each(price, amount, t.decimals)} SOL a token` : '—')
@@ -1231,7 +1224,7 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
         : qty > left ? `Only ${fmtUnits(left, dec, 2)} left` : 'Type how many to buy'
     }
     const raw = qtyIn.value
-    $('[data-qhint]', buy).textContent = badComma(raw) ? NUMBER_RULE : qty > left ? `Only ${fmtUnits(left, dec)} left.` : dotWarning(raw)
+    $('[data-qhint]', buy).textContent = badComma(raw) ? NUMBER_RULE : qty > left ? `Only ${fmtUnits(left, dec)} left.` : ''
   }
   if (me) {
     const mineAta = getAssociatedTokenAddressSync(o.mint, me, false, o.tokProg)

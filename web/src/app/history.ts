@@ -1,6 +1,6 @@
 // What happened to an offer, read back from the chain: every make, take and cancel is a transaction
 // that names the offer, the seller and (for a take) the buyer. No server: the RPC keeps the history.
-import { Connection, PublicKey, type VersionedTransactionResponse } from '@solana/web3.js'
+import { Connection, type PublicKey } from '@solana/web3.js'
 import { PROGRAM } from './chain'
 import { RPC_URL } from '../shared/config'
 
@@ -46,19 +46,61 @@ function save() {
   }, 300)
 }
 
-function parse(sig: string, tx: VersionedTransactionResponse): Ev[] {
+/** A transaction as the RPC's "json" encoding returns it: the same shape for legacy, v0 and v1. */
+interface RawTx {
+  blockTime: number | null
+  transaction: { message: { accountKeys: string[]; instructions: { programIdIndex: number; accounts: number[]; data: string }[] } }
+  meta: {
+    err: unknown
+    preBalances: number[]
+    postBalances: number[]
+    preTokenBalances?: { accountIndex: number; uiTokenAmount: { amount: string } }[]
+    loadedAddresses?: { writable: string[]; readonly: string[] }
+  } | null
+}
+
+const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+function unb58(s: string): Uint8Array {
+  let n = 0n
+  for (const c of s) {
+    const i = B58.indexOf(c)
+    if (i < 0) return new Uint8Array()
+    n = n * 58n + BigInt(i)
+  }
+  const out: number[] = []
+  while (n > 0n) { out.unshift(Number(n & 255n)); n >>= 8n }
+  for (const c of s) { if (c !== '1') break; out.unshift(0) }
+  return Uint8Array.from(out)
+}
+
+/** One transaction, any version. Web3.js can't decode Solana's v1 transactions (which Phantom now sends),
+ *  so this reads the RPC's JSON directly. A 429 is thrown with "429" in its message, for `refused`. */
+async function fetchTx(sig: string): Promise<RawTx | null> {
+  const r = await fetch(RPC_URL, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getTransaction', params: [sig, { encoding: 'json', maxSupportedTransactionVersion: 1, commitment: 'confirmed' }] }),
+  })
+  if (r.status === 429) throw new Error('429 Too Many Requests')
+  const j = await r.json()
+  if (j?.error) throw new Error(`${j.error.code ?? ''} ${j.error.message ?? 'RPC error'}`)
+  return j?.result ?? null
+}
+
+function parse(sig: string, tx: RawTx): Ev[] {
   const meta = tx.meta
   if (!meta || meta.err) return []
   const msg = tx.transaction.message
-  const keys = msg.getAccountKeys({ accountKeysFromLookups: meta.loadedAddresses })
-  const key = (i: number) => keys.get(i)!.toBase58()
+  const keys = [...msg.accountKeys, ...(meta.loadedAddresses?.writable ?? []), ...(meta.loadedAddresses?.readonly ?? [])]
+  const key = (i: number) => keys[i]
   const delta = (i: number) => BigInt(meta.postBalances[i] ?? 0) - BigInt(meta.preBalances[i] ?? 0)
   const time = tx.blockTime ?? 0
+  const program = PROGRAM.toBase58()
   const out: Ev[] = []
-  for (const ci of msg.compiledInstructions) {
-    if (!keys.get(ci.programIdIndex)?.equals(PROGRAM)) continue
-    const d = ci.data
-    const a = ci.accountKeyIndexes
+  for (const ci of msg.instructions) {
+    if (keys[ci.programIdIndex] !== program) continue
+    const d = unb58(ci.data)
+    const a = ci.accounts
     const v = new DataView(d.buffer, d.byteOffset, d.byteLength)
     if (d[0] === 0 && d.length >= 64) {
       out.push({
@@ -95,9 +137,11 @@ export async function eventsFor(addr: PublicKey, limit = 40): Promise<Ev[]> {
     let stopped: unknown = null
     for (const sig of need) {
       try {
-        const tx = await conn.getTransaction(sig, { maxSupportedTransactionVersion: 0, commitment: 'confirmed' })
+        const tx = await fetchTx(sig)
         if (tx) cache.set(sig, parse(sig, tx))
       } catch (e) {
+        // a transaction in a format newer than the RPC can show isn't a desk one: skip it, don't stop
+        if (/Transaction version \(\d+\) is not supported/.test(String((e as Error)?.message))) { cache.set(sig, []); continue }
         stopped = e
         break
       }

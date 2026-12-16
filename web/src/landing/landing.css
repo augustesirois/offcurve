@@ -342,6 +342,8 @@ main, .foot { position: relative; z-index: 2; }
 }
 
 /* ───────── small screens ───────── */
+/* on a phone the Agents button pushes "Open the desk" off the bar; the footer still links to Agents */
+@media (max-width: 560px) { .nav__agents { display: none; } }
 @media (max-width: 900px) {
   .nav { grid-template-columns: 1fr auto; }
   .nav__status, .barcode, .nav__tag { display: none; }

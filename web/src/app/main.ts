@@ -12,6 +12,7 @@ import { getAssociatedTokenAddressSync } from '@solana/spl-token'
 import { wallets } from './wallet'
 import { eventsFor, markSoldOut, chrono, NoHistory, type Ev } from './history'
 import { LANDING_URL } from '../shared/config'
+import { launchBar } from '../shared/launch'
 
 gsap.registerPlugin(ScrambleTextPlugin)
 
@@ -1560,3 +1561,5 @@ async function checkShown() {
     renderOffer()
   }
 }
+
+launchBar()

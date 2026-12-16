@@ -5,6 +5,7 @@ import { SplitText } from 'gsap/SplitText'
 import { ScrambleTextPlugin } from 'gsap/ScrambleTextPlugin'
 import { Scene, type SceneState } from './gl/scene'
 import { APP_URL, PROGRAM_ID, REPO_URL, RPC_URL } from '../shared/config'
+import { launchBar } from '../shared/launch'
 import { initExits } from './exits'
 import { initProof } from './proof'
 
@@ -586,3 +587,5 @@ setupNav()
 setupFaq()
 setupEnd()
 boot()
+
+launchBar()

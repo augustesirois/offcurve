@@ -105,9 +105,9 @@
 
       <section class="block" id="verify">
         <h2 class="mono label">Check the program first</h2>
-        <p>The program is <b>upgradeable</b> during a short mainnet trial. After it, the upgrade authority goes and nobody can change the code. <code>about</code> says which it is right now. With the Lean MCP, check it before any trade:</p>
+        <p>The program is <b>frozen</b>: it has no upgrade authority, so nobody can change the code. <code>about</code> reads that live from chain. With the Lean MCP, check it before any trade:</p>
         <div class="copy copy--block">
-          <code data-copy-src>evaluate_program { program: "AAhcfd2SvzhgF3TTA6t9UrtBffKgD2aLmBVn9JK3r9a9", require_frozen: false, code_sha256: "173803690a20600a89a05366afef1d7c5c8930d1a8e4194028eeda58bb30d0e0" }</code>
+          <code data-copy-src>evaluate_program { program: "AAhcfd2SvzhgF3TTA6t9UrtBffKgD2aLmBVn9JK3r9a9", require_frozen: true, code_sha256: "173803690a20600a89a05366afef1d7c5c8930d1a8e4194028eeda58bb30d0e0" }</code>
           <button class="btn btn--sm btn--ghost" type="button" data-copy>Copy</button>
         </div>
         <p>Or rebuild it from <a href="https://github.com/augustesirois/offcurve" target="_blank" rel="noopener">the repo</a> with <code>scripts/test.sh</code> and compare the sha256 of <code>build/otc.so</code>.</p>

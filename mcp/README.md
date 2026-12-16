@@ -72,15 +72,15 @@ Every transaction is simulated before it is returned, and the result is in `simu
 
 ## Check the program first
 
-The program is **upgradeable** during a short mainnet trial; then its upgrade authority will be removed.
-`about` reports what the chain says right now.
+On mainnet the program is **frozen**: it has no upgrade authority, so nobody can change its code. (The
+devnet copy stays upgradeable.) `about` reads this from chain.
 
 With the Lean MCP, check it before trading:
 
 ```
 evaluate_program {
   program: "AAhcfd2SvzhgF3TTA6t9UrtBffKgD2aLmBVn9JK3r9a9",
-  require_frozen: false,
+  require_frozen: true,
   code_sha256: "173803690a20600a89a05366afef1d7c5c8930d1a8e4194028eeda58bb30d0e0"
 }
 ```

@@ -30,8 +30,8 @@ against the model, not proven.
   program-owned fee box. A plain wallet would let whoever empties it block small trades, because of
   Solana's rent rule.
 - **No admin:** the rate and the fee wallet are constants in the program, and no instruction changes
-  them. On mainnet the program is upgradeable for now; its upgrade authority will be removed after a short trial, so
-  nobody can change them (see [Mainnet](#mainnet)). On devnet it stays upgradeable (see
+  them. On mainnet the program is frozen: it has no upgrade authority, so nobody can change them
+  (see [Mainnet](#mainnet)). On devnet it stays upgradeable (see
   [Devnet](#devnet)). In the model they are a `Config` that no step can change.
 
 ## What is proved
@@ -266,9 +266,9 @@ These theorems rest on stated assumptions, not hidden ones:
 
 ## Mainnet
 
-The program runs on mainnet at `AAhcfd2SvzhgF3TTA6t9UrtBffKgD2aLmBVn9JK3r9a9`. It is not frozen yet: for a
-short trial with small amounts it can still be upgraded, then the upgrade authority will be removed. The
-bytes on chain match `build/otc.so` built from this repository, sha256
+The program runs on mainnet at `AAhcfd2SvzhgF3TTA6t9UrtBffKgD2aLmBVn9JK3r9a9`. It is frozen: its upgrade
+authority was removed on 2026-12-16, after a trial of every instruction with real SOL, so nobody can change its
+code. The bytes on chain match `build/otc.so` built from this repository, sha256
 `173803690a20600a89a05366afef1d7c5c8930d1a8e4194028eeda58bb30d0e0`.
 
 - Fee box: `4nM4u1b9sRz7RYNEcgcYhGpGZ1P8N8TjQtPZXusYKARd`. Fee wallet: `7NJEQpGyq6W7bSN1G21tCncvqwjEhQjvpVa6WseuQhn8`.

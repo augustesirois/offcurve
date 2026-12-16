@@ -15,6 +15,7 @@ export const NETWORKS = {
     feeBox: '4nM4u1b9sRz7RYNEcgcYhGpGZ1P8N8TjQtPZXusYKARd',
     feeWallet: '7NJEQpGyq6W7bSN1G21tCncvqwjEhQjvpVa6WseuQhn8',
     codeSha256: '173803690a20600a89a05366afef1d7c5c8930d1a8e4194028eeda58bb30d0e0',
+    frozen: true, // upgrade authority removed on 2026-12-16
     rpc: 'https://api.mainnet-beta.solana.com',
   },
   devnet: {
@@ -22,6 +23,7 @@ export const NETWORKS = {
     feeBox: 'RZ3yF32zuaYMJiCYyTFxzxwG7EztTKc8RyrHBgFuKbt',
     feeWallet: '6hy4x7KSJEAEhwTU4dMCfhdGLHnxac4fE56puqevuEXZ',
     codeSha256: 'bfedb892388f4e34fb1602de678e96b75046561ac179353a553a14d08785b750',
+    frozen: false,
     rpc: 'https://api.devnet.solana.com',
   },
 }

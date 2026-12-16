@@ -256,9 +256,9 @@
             <details class="qa" data-reveal="text"><summary data-cursor="read"><span>Is this a DEX?</span><i aria-hidden="true"></i></summary><p>No, it's a desk. One seller, one price, as many buyers as it takes.</p></details>
             <details class="qa" data-reveal="text"><summary data-cursor="read"><span>What if nobody buys?</span><i aria-hidden="true"></i></summary><p>Then nothing happens. Cancel whenever you like and your tokens come home, rent included.</p></details>
             <details class="qa" data-reveal="text"><summary data-cursor="read"><span>Which coins work?</span><i aria-hidden="true"></i></summary><p>SPL Token and Token-2022 coins with no freeze authority and no transfer fees or hooks. Pump.fun coins fit.</p></details>
-            <details class="qa" data-reveal="text"><summary data-cursor="read"><span>Can anyone freeze my tokens?</span><i aria-hidden="true"></i></summary><p>No. The desk refuses any token that has a freeze authority, and the program has no admin switch. It can still be upgraded during the short mainnet trial. After that it gets frozen, and then nobody can change it, not even the person who wrote it.</p></details>
+            <details class="qa" data-reveal="text"><summary data-cursor="read"><span>Can anyone freeze my tokens?</span><i aria-hidden="true"></i></summary><p>No. The desk refuses any token that has a freeze authority, and the program has no admin switch. And it is frozen: nobody can change its code, not even the person who wrote it.</p></details>
             <details class="qa" data-reveal="text"><summary data-cursor="read"><span>Why “offcurve”?</span><i aria-hidden="true"></i></summary><p>Two jokes in one word. Your trade happens off the bonding curve, and your tokens wait in an off-curve address. We're very proud of it.</p></details>
-            <details class="qa" data-reveal="text"><summary data-cursor="read"><span>Is it live?</span><i aria-hidden="true"></i></summary><p>Yes, on Solana mainnet, in beta. The program can still be upgraded while it is new. It gets frozen after a trial, and then nobody can change it. The address and code hash are on <a href="/agents">the agents page</a> and in the repo.</p></details>
+            <details class="qa" data-reveal="text"><summary data-cursor="read"><span>Is it live?</span><i aria-hidden="true"></i></summary><p>Yes, on Solana mainnet. The program is frozen: it has no upgrade authority, so nobody can change it, us included. The address and code hash are on <a href="/agents">the agents page</a> and in the repo.</p></details>
           </div>
         </div>
       </section>
@@ -278,7 +278,7 @@
       <div class="foot__row">
         <span class="mono">offcurve © 2026</span>
         <span class="mono">An OTC desk for Solana memecoins</span>
-        <span class="mono">Written in Lean 4 · Live on mainnet, in beta</span>
+        <span class="mono">Written in Lean 4 · Live on mainnet, frozen</span>
         <a class="mono foot__link" href="/agents">Agents · MCP</a>
         <span class="mono">Made with proofs ///</span>
       </div>

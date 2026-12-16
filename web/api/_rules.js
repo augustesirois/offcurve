@@ -14,6 +14,7 @@ const ALLOWED = new Set([
   'getLatestBlockhash',
   'getMinimumBalanceForRentExemption',
   'getMultipleAccounts',
+  'getPriorityFeeEstimate',
   'getProgramAccounts',
   'getSignatureStatuses',
   'getSignaturesForAddress',

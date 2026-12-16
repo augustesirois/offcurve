@@ -109,6 +109,16 @@
               </div>
               <p class="muted mono" data-each>—</p>
               <p class="hint mono" data-hint="price"></p>
+              <div class="mkt mono" data-mkt hidden>
+                <p class="mkt__line" data-mkt-line></p>
+                <div class="chips mono" data-mkt-chips>
+                  <button type="button" class="chip" data-mkt-set="-10">Market −10%</button>
+                  <button type="button" class="chip" data-mkt-set="0">Market price</button>
+                  <button type="button" class="chip" data-mkt-set="10">Market +10%</button>
+                </div>
+                <p class="mkt__vs" data-mkt-vs></p>
+                <p class="mkt__fine" data-mkt-fine></p>
+              </div>
             </fieldset>
 
             <fieldset class="field">
@@ -144,6 +154,7 @@
               <dl class="ticket__rows mono">
                 <div><dt>Price</dt><dd data-p="price">— SOL for the lot</dd></div>
                 <div><dt>Each</dt><dd data-p="each">—</dd></div>
+                <div><dt>Vs market</dt><dd data-p="vs">—</dd></div>
                 <div><dt>Ends</dt><dd data-p="ends">never</dd></div>
                 <div><dt>Who can buy</dt><dd data-p="who">anyone</dd></div>
                 <div><dt>Buyers pay</dt><dd>+0.5% fee</dd></div>

@@ -1,6 +1,8 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import { fileURLToPath } from 'node:url'
 import { MAX_BODY, foreignOrigin, heliusFor, refuse } from './api/_rules.js'
+import priceHandler from './api/price.js'
+import imageHandler from './api/token-image.js'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 
@@ -9,6 +11,21 @@ function rpcProxy(upstream: string | undefined): Plugin {
   return {
     name: 'rpc-proxy',
     configureServer(server) {
+      // the market price: the same function Vercel runs
+      server.middlewares.use('/api/price', async (req, res) => {
+        const r = await priceHandler(new Request('http://localhost' + (req.originalUrl ?? req.url)))
+        res.statusCode = r.status
+        res.setHeader('content-type', 'application/json')
+        res.end(await r.text())
+      })
+      // token pictures: the same function Vercel runs (it reads HELIUS_RPC_URL from the env, server side)
+      server.middlewares.use('/api/token-image', async (req, res) => {
+        process.env.HELIUS_RPC_URL ??= upstream
+        const r = await imageHandler(new Request('http://localhost' + (req.originalUrl ?? req.url)))
+        res.statusCode = r.status
+        r.headers.forEach((v, k) => res.setHeader(k, v))
+        res.end(Buffer.from(await r.arrayBuffer()))
+      })
       server.middlewares.use('/api/rpc', async (req, res) => {
         const send = (status: number, body: string, type = 'application/json') => {
           res.statusCode = status

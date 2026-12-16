@@ -140,6 +140,7 @@ body { min-height: 100vh; display: flex; flex-direction: column; }
 .tok.is-on { background: var(--ink); color: var(--paper); box-shadow: none; }
 .tok.is-on .tok__amt { color: var(--mint); }
 .tok__pic { width: 34px; height: 34px; image-rendering: pixelated; }
+.tok__pic.is-real { image-rendering: auto; object-fit: cover; border-radius: 50%; background: var(--paper); }
 .tok__sym { display: block; font-family: var(--f-mono); font-size: 13px; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tok__amt { display: block; font-family: var(--f-mono); font-size: 11px; color: var(--grey); }
 .tok.is-bad { opacity: 0.45; cursor: not-allowed; }
@@ -312,5 +313,15 @@ body { min-height: 100vh; display: flex; flex-direction: column; }
 
 .hint { margin: 8px 0 0; color: var(--blue); font-size: 11px; min-height: 0; }
 .hint:empty { display: none; }
+/* the market price under the sell price: a guide, kept quieter than the form */
+.mkt { margin-top: 14px; padding: 12px 14px; border: 1px dashed var(--line); font-size: 12px; }
+.mkt p { margin: 0; }
+.mkt__line b { color: var(--ink); }
+.mkt .chips { margin: 10px 0 0; }
+.mkt__vs { margin-top: 10px !important; color: var(--blue); }
+.mkt__vs:empty, .mkt__fine:empty { display: none; }
+.mkt__fine { margin-top: 8px !important; color: var(--grey); font-size: 11px; }
+.ticket__big b.is-long { font-size: 0.72em; }
+.ticket__big b { white-space: nowrap; }
 .tok__mint { display: block; color: var(--grey); font-size: 10px; letter-spacing: 0.02em; }
 .sum__note { font-size: 10px; color: var(--grey); }

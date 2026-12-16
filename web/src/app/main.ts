@@ -40,6 +40,17 @@ function fmtUnits(v: bigint, dec: number, maxFrac = 4): string {
   return int.toLocaleString('en-US') + (fs ? '.' + fs : '')
 }
 const sol = (l: bigint, maxFrac = 4) => fmtUnits(l, 9, maxFrac)
+/** A token amount the way the amount boxes show it: 424,312.19. Commas, at most 2 decimals, rounded down,
+ *  so a box never shows more than there is. Amounts under 0.01 keep their first digits so they don't read 0. */
+function boxUnits(v: bigint, dec: number): string {
+  const base = 10n ** BigInt(dec)
+  let keep = Math.min(2, dec)
+  if (v < base / 100n && v > 0n) keep = Math.min(dec, (v % base).toString().padStart(dec, '0').search(/[1-9]/) + 2)
+  const step = 10n ** BigInt(dec - keep)
+  const d = (v / step) * step
+  const fs = dec ? (d % base).toString().padStart(dec, '0').slice(0, keep).replace(/0+$/, '') : ''
+  return (d / base).toLocaleString('en-US') + (fs ? '.' + fs : '')
+}
 
 /**
  * One rule, the one the page itself shows numbers in: a dot is the decimal point, and commas only group
@@ -110,6 +121,36 @@ const offerUrl = (k: PublicKey | string) =>
 
 // ───────── a pixel face for every mint ─────────
 const picCache = new Map<string, string>()
+/** The token's own picture, from /api/token-image. Each <img data-pic> starts as the pixel icon and swaps
+ *  to the real picture once it has loaded, so a token without one, or a slow host, never shows a broken image. */
+const realPics = new Map<string, Promise<string | null>>()
+function realPic(mint: string): Promise<string | null> {
+  let p = realPics.get(mint)
+  if (!p) {
+    p = new Promise((done) => {
+      const im = new Image()
+      const src = `/api/token-image?mint=${mint}`
+      im.onload = () => done(im.naturalWidth > 0 ? src : null)
+      im.onerror = () => done(null)
+      im.src = src
+    })
+    realPics.set(mint, p)
+  }
+  return p
+}
+function upgradePics(root: ParentNode = document) {
+  root.querySelectorAll<HTMLImageElement>('img[data-pic]:not([data-pic-done])').forEach((img) => {
+    img.dataset.picDone = '1'
+    realPic(img.dataset.pic!).then((src) => {
+      if (!src) return
+      img.src = src
+      img.classList.add('is-real')
+    })
+  })
+}
+// pages are drawn with innerHTML in many places: catch every new token picture as it appears
+new MutationObserver(() => upgradePics()).observe(document.body, { childList: true, subtree: true })
+
 function tokenPic(mint: PublicKey): string {
   const k = mint.toBase58()
   const hit = picCache.get(k)
@@ -422,7 +463,7 @@ function card(o: Offer, info: TokenInfo | null, cta = 'Open offer') {
   <a class="card${out ? ' card--sold' : ''}" href="?o=${o.key.toBase58()}">
     <div class="card__top">
       <div class="card__id">
-        <img class="tok__pic" src="${tokenPic(o.mint)}" alt="" />
+        <img class="tok__pic" src="${tokenPic(o.mint)}" data-pic="${o.mint.toBase58()}" alt="" />
         <div><div class="card__sym" title="$${esc(sym)}">$${esc(sym)}</div><span class="tok__mint mono" title="${o.mint.toBase58()}">mint ${short(o.mint)}</span></div>
       </div>
       <div class="card__tags mono">${tags(o)}</div>
@@ -515,10 +556,39 @@ document.addEventListener('click', (e) => {
   if ((e.target as Element).closest('[data-connect]')) openWallets()
 })
 
+// ───────── market price (a guide only: offcurve never trades at it) ─────────
+interface Market { price: boolean; sol?: number; usd?: number; solUsd?: number; liquidityUsd?: number | null; at?: number }
+const markets = new Map<string, { at: number; m: Promise<Market | null> }>()
+/** Jupiter's price for a token, through /api/price. Kept 15 s per token; null if it can't be had. */
+function marketPrice(mint: string): Promise<Market | null> {
+  const hit = markets.get(mint)
+  if (hit && Date.now() - hit.at < 15_000) return hit.m
+  const m = fetch(`/api/price?mint=${mint}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) as Promise<Market | null>
+  markets.set(mint, { at: Date.now(), m })
+  return m
+}
+/** A plain decimal with `sig` significant digits, never e-notation: 0.0000000328, 1.25, 1,234. */
+function plain(v: number, sig = 3): string {
+  if (!(v > 0)) return '0'
+  const d = Math.max(0, Math.min(18, sig - 1 - Math.floor(Math.log10(v))))
+  return v.toFixed(d).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')
+}
+const usd = (v: number) =>
+  v >= 1000 ? `$${Math.round(v).toLocaleString('en-US')}` : v >= 1 ? `$${v.toLocaleString('en-US', { maximumFractionDigits: 2 })}` : `$${plain(v, 2)}`
+/** How a price per token compares with the market, in words. */
+function versus(mine: number, mkt: number): { pct: number; text: string } {
+  const pct = (mine / mkt - 1) * 100
+  const r = Math.abs(pct) < 10 ? Math.round(Math.abs(pct) * 10) / 10 : Math.round(Math.abs(pct))
+  if (Math.abs(pct) < 0.5) return { pct, text: 'about the market price' }
+  return { pct, text: `${r.toLocaleString('en-US')}% ${pct < 0 ? 'below' : 'above'} market` }
+}
+const liqText = (l: number | null | undefined) =>
+  l == null ? '' : l < 10_000 ? ` Thin pool, about ${usd(l)} deep: this price can be far off.` : ` Pool about ${usd(l)} deep.`
+
 // ───────── sell ─────────
 const form = $<HTMLFormElement>('[data-form="sell"]')
-const sellState: { token: TokenInfo | null; have: bigint | null; exp: number; priv: boolean; held: Holding[]; mode: 'lot' | 'each' } = {
-  token: null, have: null, exp: 0, priv: false, held: [], mode: 'lot',
+const sellState: { token: TokenInfo | null; have: bigint | null; exp: number; priv: boolean; held: Holding[]; mode: 'lot' | 'each'; market: Market | null; exact: { text: string; amount: bigint } | null } = {
+  token: null, have: null, exp: 0, priv: false, held: [], mode: 'lot', market: null, exact: null,
 }
 const inp = (n: string) => form.elements.namedItem(n) as HTMLInputElement
 let heldFor = ''
@@ -571,7 +641,7 @@ async function renderSell() {
         const info = infos[i]
         const bad = info && !info.ok
         return `<button type="button" class="tok${bad ? ' is-bad' : ''}" data-mint="${h.mint.toBase58()}" ${bad ? 'title="Has a freeze authority, so the desk refuses it"' : ''}>
-          <img class="tok__pic" src="${tokenPic(h.mint)}" alt="" />
+          <img class="tok__pic" src="${tokenPic(h.mint)}" data-pic="${h.mint.toBase58()}" alt="" />
           <span><span class="tok__sym">$${esc(info?.symbol ?? short(h.mint))}</span><span class="tok__amt">${fmtUnits(h.amount, h.decimals, 2)}${bad ? ' · frozen-able' : ''}</span></span>
         </button>`
       }).join('')
@@ -618,14 +688,29 @@ async function pickToken(mint: PublicKey, tries = 1) {
   const h = sellState.held.find((x) => x.mint.equals(mint))
   sellState.have = h ? h.amount : null
   $('[data-sym]').textContent = `$${info.symbol}`
-  $('[data-have]').textContent = h ? `You have ${fmtUnits(h.amount, info.decimals, 4)}` : ''
+  $('[data-have]').textContent = h ? `You have ${boxUnits(h.amount, info.decimals)}` : ''
   markToken()
+  sellState.market = null
   paintTicket(true)
+  loadMarket()
+}
+
+/** Fetch the picked token's market price and show it. Called on pick and every 20 s on the Sell tab. */
+async function loadMarket() {
+  const t = sellState.token
+  if (!t) return
+  const m = await marketPrice(t.mint.toBase58())
+  if (sellState.token !== t) return // picked another token meanwhile
+  sellState.market = m ?? { price: false }
+  paintTicket()
 }
 
 function readSell() {
   const t = sellState.token
-  const amount = t ? parseUnits(inp('amount').value, t.decimals) : null
+  // the box shows 2 decimals; a % chip's exact amount stands behind it until the box is edited
+  const amount = !t ? null
+    : sellState.exact && inp('amount').value.trim() === sellState.exact.text ? sellState.exact.amount
+    : parseUnits(inp('amount').value, t.decimals)
   let price: bigint | null = null
   if (sellState.mode === 'lot') price = parseUnits(inp('price').value, 9)
   else {
@@ -648,8 +733,9 @@ function readSell() {
 function paintTicket(flash = false) {
   const { t, amount, price } = readSell()
   const set = (k: string, v: string) => { $(`[data-p="${k}"]`).textContent = v }
-  const amtText = t && amount ? fmtUnits(amount, t.decimals, 4) : '0'
+  const amtText = t && amount ? fmtUnits(amount, t.decimals, 2) : '0'
   const el = $('[data-p="amount"]')
+  el.classList.toggle('is-long', amtText.length > 11)
   // a scramble still running from an earlier pick would finish on the old number: stop it first
   gsap.killTweensOf(el)
   if (flash && !reduced) gsap.to(el, { duration: 0.5, scrambleText: { text: amtText, chars: '0123456789' } })
@@ -663,10 +749,61 @@ function paintTicket(flash = false) {
   set('ends', sellState.exp ? new Date(Date.now() + sellState.exp * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : 'never')
   set('who', sellState.priv ? (inp('taker').value.trim() ? short(inp('taker').value.trim()) : 'one wallet') : 'anyone')
   set('get', price ? `${sol(price)} SOL, all of it` : '—')
+  paintMarket(t, amount, price)
   $('[data-each]').textContent = !(t && amount && price && amount > 0n) ? '—'
     : sellState.mode === 'lot' ? `= ${each(price, amount, t.decimals)} SOL a token`
     : `= ${sol(price)} SOL for all ${fmtUnits(amount, t.decimals, 4)}`
 }
+
+function paintMarket(t: TokenInfo | null, amount: bigint | null, price: bigint | null) {
+  const box = $('[data-mkt]')
+  const m = sellState.market
+  box.hidden = !t || !m
+  const setVs = (s: string) => { $('[data-p="vs"]').textContent = s }
+  setVs('—')
+  if (!t || !m) return
+  const line = $('[data-mkt-line]')
+  const vs = $('[data-mkt-vs]')
+  const fine = $('[data-mkt-fine]')
+  $('[data-mkt-chips]').hidden = !m.price
+  if (!m.price || !m.sol) {
+    line.textContent = 'No market price for this token: Jupiter has no pool for it yet.'
+    vs.textContent = ''
+    fine.textContent = 'Pick a price you are happy to sell at. Nobody can buy below it.'
+    return
+  }
+  const tokens = amount && amount > 0n ? Number(amount) / 10 ** t.decimals : 0
+  line.innerHTML = `Market now ≈ <b>${plain(m.sol)} SOL</b> a token (${usd(m.usd!)})` +
+    (tokens ? ` · your ${fmtUnits(amount!, t.decimals, 2)} ≈ <b>${plain(m.sol * tokens)} SOL</b> (${usd(m.usd! * tokens)})` : '')
+  const ago = Math.max(0, Math.round((Date.now() - (m.at ?? Date.now())) / 1000))
+  fine.textContent = `From Jupiter, ${ago < 5 ? 'just now' : `${ago}s ago`}. A guide only: on offcurve your price is the price.${liqText(m.liquidityUsd)}`
+  vs.textContent = ''
+  if (price && tokens) {
+    const v = versus(Number(price) / 1e9 / tokens, m.sol)
+    setVs(v.text)
+    vs.textContent = `Your price is ${v.text}.` +
+      (v.pct < -30 ? ' Buyers will likely take it fast.' : v.pct > 50 ? ' Buyers may wait for the market to get there.' : '')
+  }
+}
+
+/** A market chip: fill the price box with the market price ± pct, in the current price mode. */
+function setFromMarket(pct: number) {
+  const { t, amount } = readSell()
+  const m = sellState.market
+  if (!t || !m?.sol) return
+  const perToken = m.sol * (1 + pct / 100)
+  if (sellState.mode === 'each') inp('price').value = plain(perToken, 4)
+  else {
+    if (!amount || amount <= 0n) {
+      $('[data-hint="price"]').textContent = 'Pick how many first, or switch to per token.'
+      return inp('amount').focus()
+    }
+    inp('price').value = plain(perToken * (Number(amount) / 10 ** t.decimals), 4)
+  }
+  inp('price').classList.remove('is-bad')
+  paintTicket()
+}
+$$<HTMLButtonElement>('[data-mkt-set]').forEach((b) => b.addEventListener('click', () => setFromMarket(Number(b.dataset.mktSet))))
 
 function setPriceMode(m: 'lot' | 'each') {
   sellState.mode = m
@@ -706,9 +843,22 @@ $$<HTMLButtonElement>('[data-pct]').forEach((b) => b.addEventListener('click', (
     return
   }
   const v = (sellState.have * BigInt(b.dataset.pct!)) / 100n
-  inp('amount').value = fmtUnits(v, t.decimals, t.decimals).replace(/,/g, '')
+  const text = boxUnits(v, t.decimals)
+  sellState.exact = { text, amount: v }
+  inp('amount').value = text
   paintTicket(true)
 }))
+
+inp('amount').addEventListener('blur', () => {
+  const t = sellState.token
+  const el = inp('amount')
+  if (!t || sellState.exact?.text === el.value.trim()) return
+  const v = parseUnits(el.value, t.decimals)
+  if (v === null || v === 0n) return
+  el.value = boxUnits(v, t.decimals)
+  sellState.exact = null
+  paintTicket()
+})
 
 function chipGroup(sel: string, on: (b: HTMLButtonElement) => void) {
   const bs = $$<HTMLButtonElement>(`${sel} .chip`)
@@ -868,6 +1018,20 @@ function postText(o: Offer, info: TokenInfo | null, mine: boolean) {
   return lines.join('\n')
 }
 
+/** The offer page's "Vs market" row: this offer's price per token against Jupiter's. */
+async function paintOfferMarket(o: Offer) {
+  const m = await marketPrice(o.mint.toBase58())
+  const row = document.querySelector<HTMLElement>('[data-offmkt]')
+  if (!row || shown?.key !== o.key.toBase58()) return
+  row.hidden = false
+  const dd = row.querySelector('dd')!
+  if (!m?.price || !m.sol) { dd.textContent = 'no market price'; return }
+  const mine = Number(o.price) / 1e9 / (Number(o.amount) / 10 ** o.decimals)
+  const v = versus(mine, m.sol)
+  dd.textContent = `${v.text} (${plain(m.sol)} SOL)`
+  dd.title = `Jupiter's price now.${liqText(m.liquidityUsd)}`
+}
+
 /** What the open offer page shows, to notice when the chain has moved on. */
 let shown: { key: string; sold: bigint; o: Offer } | null = null
 let buying = false
@@ -923,7 +1087,7 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
         <p class="mono label"><i></i>Buy${o.taker ? ' · private, for you' : ''}</p>
         <div class="buy__qty">
           <div class="inrow">
-            <input class="input input--big" data-qty inputmode="decimal" value="${fmtUnits(left, dec, dec).replace(/,/g, '')}" aria-label="How many" />
+            <input class="input input--big" data-qty inputmode="decimal" value="${boxUnits(left, dec)}" aria-label="How many" />
             <span class="unit mono">$${esc(sym)}</span>
           </div>
           <input class="range" type="range" min="1" max="1000" value="250" data-range aria-label="How much of what's left" />
@@ -953,6 +1117,7 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
       ${fillBar(o)}
       <dl class="offer__meta mono" style="margin-top:22px">
         <div><dt>Each</dt><dd>${each(o.price, o.amount, dec)} SOL</dd></div>
+        ${out ? '' : '<div data-offmkt hidden><dt>Vs market</dt><dd></dd></div>'}
         <div>${out ? `<dt>Went for</dt><dd>${sol(o.price)} SOL</dd>` : `<dt>All that's left</dt><dd>${sol(cost(left, o.price, o.amount))} SOL</dd>`}</div>
         <div><dt>Ends</dt><dd data-ends>${endsText(o)}</dd></div>
         <div><dt>Who can buy</dt><dd>${o.taker ? `only ${short(o.taker)}` : 'anyone'}</dd></div>
@@ -979,6 +1144,7 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
 
   if (!reduced) {
     enter($$('.offer__title, .fill, .offer__meta, .share, .buy', box), 16, 0.06)
+  if (!out) paintOfferMarket(o)
     gsap.from($('.offer__title b', box), { duration: 0.8, scrambleText: { text: big, chars: out ? 'SOLDUT' : '0123456789' } })
   }
   if (fresh && mine) setTimeout(() => burst($('.done', box)), 250)
@@ -1013,7 +1179,7 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
   const NET_FEE = 5000n
   let ata = 0n // rent for the buyer's token account, if they don't have one for this coin yet
   let qty = (left * 25n) / 100n || left
-  qtyIn.value = fmtUnits(qty, dec, dec).replace(/,/g, '')
+  qtyIn.value = boxUnits(qty, dec)
   const paint = () => {
     const ok = qty > 0n && qty <= left
     const c = ok ? cost(qty, o.price, o.amount) : 0n
@@ -1053,7 +1219,7 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
   range.addEventListener('input', () => {
     const r = BigInt(range.value)
     qty = r >= 1000n ? left : (left * r) / 1000n || 1n
-    qtyIn.value = fmtUnits(qty, dec, dec).replace(/,/g, '')
+    qtyIn.value = boxUnits(qty, dec)
     qtyIn.classList.remove('is-bad')
     setChip(r >= 1000n ? 100 : null)
     paint()
@@ -1061,7 +1227,7 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
   $$<HTMLButtonElement>('[data-q]', buy).forEach((b) => b.addEventListener('click', () => {
     const p = BigInt(b.dataset.q!)
     qty = p === 100n ? left : (left * p) / 100n || 1n
-    qtyIn.value = fmtUnits(qty, dec, dec).replace(/,/g, '')
+    qtyIn.value = boxUnits(qty, dec)
     range.value = String(Number(p) * 10)
     qtyIn.classList.remove('is-bad')
     setChip(Number(p))
@@ -1217,7 +1383,7 @@ async function alertRow(e: Ev, me: string, seen: number, openOut: Set<string>): 
     : ''
   return `
     <div class="alert${sale ? ' alert--sale' : ''}${sale && e.time > seen ? ' is-new' : ''}">
-      <img class="tok__pic" src="${tokenPic(mint)}" alt="" />
+      <img class="tok__pic" src="${tokenPic(mint)}" data-pic="${mint.toBase58()}" alt="" />
       <a class="alert__body" href="?o=${e.offer}"><b>${head}</b><span class="mono">${sub}</span>${out}</a>
       <span class="alert__t mono">${ago(e.time)}</span>
       <a class="alert__tx mono" href="${explorer('tx', e.sig)}" target="_blank" rel="noopener" aria-label="See the transaction">↗</a>
@@ -1362,6 +1528,7 @@ setInterval(() => {
   poll()
   refreshBalance()
   checkShown()
+  if (view === 'sell') loadMarket()
 }, 20_000)
 setInterval(() => {
   // keep "time left" honest

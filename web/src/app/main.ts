@@ -558,6 +558,8 @@ document.addEventListener('click', (e) => {
 
 // ───────── market price (a guide only: offcurve never trades at it) ─────────
 interface Market { price: boolean; sol?: number; usd?: number; solUsd?: number; liquidityUsd?: number | null; at?: number }
+/** What selling a given amount on the market would pay now (Jupiter's quote, price impact included). */
+interface SellQuote { amount: bigint; lamports: bigint; impactPct: number }
 const markets = new Map<string, { at: number; m: Promise<Market | null> }>()
 /** Jupiter's price for a token, through /api/price. Kept 15 s per token; null if it can't be had. */
 function marketPrice(mint: string): Promise<Market | null> {
@@ -587,8 +589,8 @@ const liqText = (l: number | null | undefined) =>
 
 // ───────── sell ─────────
 const form = $<HTMLFormElement>('[data-form="sell"]')
-const sellState: { token: TokenInfo | null; have: bigint | null; exp: number; priv: boolean; held: Holding[]; mode: 'lot' | 'each'; market: Market | null; exact: { text: string; amount: bigint } | null } = {
-  token: null, have: null, exp: 0, priv: false, held: [], mode: 'lot', market: null, exact: null,
+const sellState: { token: TokenInfo | null; have: bigint | null; exp: number; priv: boolean; held: Holding[]; mode: 'lot' | 'each'; market: Market | null; exact: { text: string; amount: bigint } | null; quote: SellQuote | null } = {
+  token: null, have: null, exp: 0, priv: false, held: [], mode: 'lot', market: null, exact: null, quote: null,
 }
 const inp = (n: string) => form.elements.namedItem(n) as HTMLInputElement
 let heldFor = ''
@@ -691,6 +693,7 @@ async function pickToken(mint: PublicKey, tries = 1) {
   $('[data-have]').textContent = h ? `You have ${boxUnits(h.amount, info.decimals)}` : ''
   markToken()
   sellState.market = null
+  sellState.quote = null
   paintTicket(true)
   loadMarket()
 }
@@ -702,6 +705,7 @@ async function loadMarket() {
   const m = await marketPrice(t.mint.toBase58())
   if (sellState.token !== t) return // picked another token meanwhile
   sellState.market = m ?? { price: false }
+  quoteFor = '' // a fresh market price: fetch a fresh quote too
   paintTicket()
 }
 
@@ -773,8 +777,21 @@ function paintMarket(t: TokenInfo | null, amount: bigint | null, price: bigint |
     return
   }
   const tokens = amount && amount > 0n ? Number(amount) / 10 ** t.decimals : 0
-  line.innerHTML = `Market now ≈ <b>${plain(m.sol)} SOL</b> a token (${usd(m.usd!)})` +
-    (tokens ? ` · your ${fmtUnits(amount!, t.decimals, 2)} ≈ <b>${plain(m.sol * tokens)} SOL</b> (${usd(m.usd! * tokens)})` : '')
+  const sug = $('[data-mkt-sug]')
+  if (tokens) {
+    const worth = m.sol * tokens
+    const q = sellState.quote && sellState.quote.amount === amount ? sellState.quote : null
+    const got = q ? Number(q.lamports) / 1e9 : null
+    sug.innerHTML = `Suggested for ${boxUnits(amount!, t.decimals)} $${esc(t.symbol)}: <b>${plain(worth, 4)} SOL</b> (${usd(m.usd! * tokens)}), at the market price.` +
+      (got === null ? ''
+        : q!.impactPct >= 1 ? `<br>Sold on the market right now they'd fetch only ≈ ${plain(got, 4)} SOL: ${plain(q!.impactPct, 2)}% lost to price impact. Here buyers pay your price, with no impact.`
+        : `<br>Sold on the market right now: ≈ ${plain(got, 4)} SOL.`)
+    scheduleQuote(t, amount!)
+  } else sug.textContent = 'Type how many to see a suggested price.'
+  line.innerHTML = `Market now ≈ <b>${plain(m.sol)} SOL</b> a token (${usd(m.usd!)})`
+  // the box's grey hint shows the suggestion in the box's own terms, until a price is typed
+  inp('price').placeholder = tokens ? plain(sellState.mode === 'each' ? m.sol : m.sol * tokens, 4) : '0'
+
   const ago = Math.max(0, Math.round((Date.now() - (m.at ?? Date.now())) / 1000))
   fine.textContent = `From Jupiter, ${ago < 5 ? 'just now' : `${ago}s ago`}. A guide only: on offcurve your price is the price.${liqText(m.liquidityUsd)}`
   vs.textContent = ''
@@ -784,6 +801,22 @@ function paintMarket(t: TokenInfo | null, amount: bigint | null, price: bigint |
     vs.textContent = `Your price is ${v.text}.` +
       (v.pct < -30 ? ' Buyers will likely take it fast.' : v.pct > 50 ? ' Buyers may wait for the market to get there.' : '')
   }
+}
+
+/** Ask what selling this amount on the market would pay, once typing has paused. */
+let quoteTimer = 0
+let quoteFor = ''
+function scheduleQuote(t: TokenInfo, amount: bigint) {
+  const key = `${t.mint.toBase58()}:${amount}`
+  if (key === quoteFor) return
+  quoteFor = key
+  clearTimeout(quoteTimer)
+  quoteTimer = window.setTimeout(async () => {
+    const r = await fetch(`/api/price?mint=${t.mint.toBase58()}&amount=${amount}`).then((x) => (x.ok ? x.json() : null)).catch(() => null)
+    if (quoteFor !== key || !r?.sell) return
+    sellState.quote = { amount, lamports: BigInt(r.sell.lamports), impactPct: Number(r.sell.impactPct) || 0 }
+    paintTicket()
+  }, 600)
 }
 
 /** A market chip: fill the price box with the market price ± pct, in the current price mode. */

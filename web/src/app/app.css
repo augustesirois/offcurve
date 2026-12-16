@@ -318,6 +318,11 @@ body { min-height: 100vh; display: flex; flex-direction: column; }
 .mkt p { margin: 0; }
 .mkt__line b { color: var(--ink); }
 .mkt .chips { margin: 10px 0 0; }
+.mkt__sug { font-size: 13px; line-height: 1.5; color: var(--ink); }
+.mkt__sug b { font-family: var(--f-display); font-weight: 900; font-size: 20px; letter-spacing: -0.01em; }
+.mkt__sug:empty { display: none; }
+.mkt__line { margin-top: 6px !important; color: var(--grey); }
+.chip--mint { background: var(--mint); }
 .mkt__vs { margin-top: 10px !important; color: var(--blue); }
 .mkt__vs:empty, .mkt__fine:empty { display: none; }
 .mkt__fine { margin-top: 8px !important; color: var(--grey); font-size: 11px; }

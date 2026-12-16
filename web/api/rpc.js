@@ -1,5 +1,5 @@
 // POST /api/rpc: forwards the desk's Solana JSON-RPC calls to Helius, adding the key on the server.
-import { MAX_BODY, foreignOrigin, refuse } from './_rules.js'
+import { MAX_BODY, foreignOrigin, heliusFor, refuse } from './_rules.js'
 
 export const config = { runtime: 'edge' }
 
@@ -9,7 +9,7 @@ const fail = (status, message) => json(status, { jsonrpc: '2.0', id: null, error
 
 export default async function handler(req) {
   if (req.method !== 'POST') return fail(405, 'POST only')
-  const upstream = process.env.HELIUS_RPC_URL
+  const upstream = heliusFor(process.env.HELIUS_RPC_URL)
   if (!upstream) return fail(500, 'the RPC is not set up')
   if (foreignOrigin(req.headers.get('origin'), new URL(req.url).host)) return fail(403, 'not from this site')
 

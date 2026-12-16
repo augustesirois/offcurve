@@ -1,7 +1,10 @@
 // What the RPC proxy lets through. Shared by the Vercel function (api/rpc.js) and the dev server (vite.config.ts).
 // The key never reaches the browser: the proxy reads HELIUS_RPC_URL on the server and adds it there.
 
-export const PROGRAM_ID = 'FHbMUozk9oghyZxTcdd7F3h2cPnKXekApt11qepzKYjd'
+export const PROGRAM_ID = 'AAhcfd2SvzhgF3TTA6t9UrtBffKgD2aLmBVn9JK3r9a9' // mainnet
+
+/** The Helius URL, pointed at `net` (the env holds one key, good on both networks). */
+export const heliusFor = (url, net = 'mainnet') => url?.replace(/\/\/(devnet|mainnet)\.helius-rpc\.com/, `//${net}.helius-rpc.com`)
 
 // Only what the desk and the landing call. Nothing else gets spent on the key.
 const ALLOWED = new Set([

@@ -1,6 +1,6 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import { fileURLToPath } from 'node:url'
-import { MAX_BODY, foreignOrigin, refuse } from './api/_rules.js'
+import { MAX_BODY, foreignOrigin, heliusFor, refuse } from './api/_rules.js'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 
@@ -56,5 +56,5 @@ export default defineConfig(({ mode }) => ({
   define: { 'process.env': {} },
   server: { port: 5195, strictPort: true },
   // '' = also load variables without the VITE_ prefix; those stay on the server and never reach the bundle
-  plugins: [rpcProxy(loadEnv(mode, root, '').HELIUS_RPC_URL), siteUrl(loadEnv(mode, root, '').SITE_URL ?? '')],
+  plugins: [rpcProxy(heliusFor(loadEnv(mode, root, '').HELIUS_RPC_URL)), siteUrl(loadEnv(mode, root, '').SITE_URL ?? '')],
 }))

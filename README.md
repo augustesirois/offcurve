@@ -311,8 +311,11 @@ See [offcurve.trade/agents](https://offcurve.trade/agents) and [mcp/README.md](m
 
 [web/](web) holds two pages: a landing page (`index.html`) and the desk itself (`app/index.html`). The desk
 lists open offers, makes offers, buys all or part of one, cancels, and sweeps the fee box, with any wallet
-that follows the Wallet Standard. Each transaction is simulated before the wallet is asked to sign. On devnet
-it can also mint a test token to try things with.
+that follows the Wallet Standard. Each transaction is simulated before the wallet is asked to sign. The live
+desk at [desk.offcurve.trade](https://desk.offcurve.trade) runs on mainnet. To point a local copy at devnet, set
+`PROGRAM_ID` and `CLUSTER` in [web/src/shared/config.ts](web/src/shared/config.ts), `PROGRAM_ID` in
+[web/api/_rules.js](web/api/_rules.js), and the fee box and fee wallet in [web/src/app/chain.ts](web/src/app/chain.ts);
+on devnet the desk can also mint a test token to try things with.
 
 ```bash
 cd web && npm install

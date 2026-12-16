@@ -327,7 +327,7 @@ function setupNav() {
     })
   }
 
-  // how many offers are open on devnet right now
+  // how many offers are open right now
   fetch(RPC_URL, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

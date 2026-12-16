@@ -6,12 +6,13 @@ import {
   createAssociatedTokenAccountIdempotentInstruction, createInitializeMint2Instruction, createMintToInstruction,
   getTokenMetadata,
 } from '@solana/spl-token'
-import { PROGRAM_ID, RPC_URL } from '../shared/config'
+import { CLUSTER, PROGRAM_ID, RPC_URL } from '../shared/config'
 
-// ───────── the deployed program (devnet) ─────────
+// ───────── the deployed program (mainnet; devnet's are in git history) ─────────
 export const PROGRAM = new PublicKey(PROGRAM_ID)
-export const FEE_BOX = new PublicKey('RZ3yF32zuaYMJiCYyTFxzxwG7EztTKc8RyrHBgFuKbt')
-export const FEE_WALLET = new PublicKey('6hy4x7KSJEAEhwTU4dMCfhdGLHnxac4fE56puqevuEXZ')
+export const FEE_BOX = new PublicKey('4nM4u1b9sRz7RYNEcgcYhGpGZ1P8N8TjQtPZXusYKARd')
+export const FEE_WALLET = new PublicKey('7NJEQpGyq6W7bSN1G21tCncvqwjEhQjvpVa6WseuQhn8')
+export const DEVNET = CLUSTER === 'devnet'
 export const FEE_BPS = 50n
 export const OFFER_LEN = 168
 const METAPLEX = new PublicKey('metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s')
@@ -327,7 +328,7 @@ export function explain(e: unknown): string {
   const logs = (e as { logs?: string[] })?.logs ?? []
   const all = text + '\n' + logs.join('\n')
   if (/User rejected|rejected the request|denied|cancell?ed/i.test(all)) return 'You said no in your wallet, so nothing was sent and nothing changed.'
-  if (/AccountNotFound|InvalidAccountForFee/.test(all)) return 'Your wallet has no devnet SOL yet. Get some free at faucet.solana.com.'
+  if (/AccountNotFound|InvalidAccountForFee/.test(all)) return DEVNET ? 'Your wallet has no devnet SOL yet. Get some free at faucet.solana.com.' : 'Your wallet has no SOL yet. It needs a little for the network fee.'
   if (/insufficient lamports|InsufficientFundsForFee|insufficient funds for fee/i.test(all)) return 'Not enough SOL for this.'
   if (/InsufficientFundsForRent/i.test(all)) return 'An account would end up below its rent.'
   const failed = logs.find((l) => / failed: /.test(l))

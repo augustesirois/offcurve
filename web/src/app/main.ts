@@ -6,7 +6,7 @@ import { ScrambleTextPlugin } from 'gsap/ScrambleTextPlugin'
 import { PublicKey, type Keypair, type Transaction } from '@solana/web3.js'
 import {
   conn, cost, fee, fetchOffers, fetchOffer, tokenInfo, holdings, makeTx, takeTx, cancelTx, sweepable, sweepTx,
-  testTokenTx, explain, OFFER_LEN, FEE_WALLET, type Offer, type TokenInfo, type Holding,
+  testTokenTx, explain, OFFER_LEN, FEE_WALLET, DEVNET, type Offer, type TokenInfo, type Holding,
 } from './chain'
 import { getAssociatedTokenAddressSync } from '@solana/spl-token'
 import { wallets } from './wallet'
@@ -104,7 +104,7 @@ function ago(t: number): string {
   return new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 }
 
-const explorer = (kind: 'address' | 'tx', k: string) => `https://explorer.solana.com/${kind}/${k}?cluster=devnet`
+const explorer = (kind: 'address' | 'tx', k: string) => `https://explorer.solana.com/${kind}/${k}${DEVNET ? '?cluster=devnet' : ''}`
 const offerUrl = (k: PublicKey | string) =>
   `${location.origin}${location.pathname}?o=${typeof k === 'string' ? k : k.toBase58()}`
 
@@ -256,7 +256,7 @@ function openWallets() {
   const rows: string[] = []
   if (pk && wallets.wallet) {
     rows.push(`<div class="note note--ink mono">Connected: ${esc(wallets.wallet.name)} · ${short(pk)}${
-      balance !== null && balance < 10_000_000n ? ' · low on SOL, try the faucet below' : ''}</div>`)
+      balance !== null && balance < 10_000_000n ? (DEVNET ? ' · low on SOL, try the faucet below' : ' · low on SOL') : ''}</div>`)
     rows.push(`<button class="wal" data-disconnect><span>Disconnect</span><span>bye</span></button>`)
   } else if (!wallets.list.length) {
     rows.push(`<p class="muted">No Solana wallet found in this browser. Install one, then come back:</p>`)
@@ -473,7 +473,7 @@ async function renderOffers(force = false) {
         <a class="btn" href="./#sell">Make an offer <span class="btn__arrow">↗</span></a>
       </div>`)
   } catch (e) {
-    el.innerHTML = `<div class="empty"><h3>Can't reach devnet.</h3><p>${esc(explain(e))}</p><button class="btn btn--ghost" data-refresh>Try again</button></div>`
+    el.innerHTML = `<div class="empty"><h3>Can't reach Solana.</h3><p>${esc(explain(e))}</p><button class="btn btn--ghost" data-refresh>Try again</button></div>`
   }
 }
 
@@ -508,7 +508,7 @@ async function renderMine(force = false) {
         <a class="btn" href="./#sell">Make an offer <span class="btn__arrow">↗</span></a>
       </div>`, 'Manage')
   } catch (e) {
-    el.innerHTML = `<div class="empty"><h3>Can't reach devnet.</h3><p>${esc(explain(e))}</p></div>`
+    el.innerHTML = `<div class="empty"><h3>Can't reach Solana.</h3><p>${esc(explain(e))}</p></div>`
   }
 }
 document.addEventListener('click', (e) => {
@@ -542,7 +542,7 @@ function resetSell() {
 async function renderSell() {
   const me = wallets.publicKey
   const box = $('[data-tokens]')
-  $('[data-testmint]').hidden = !me
+  $('[data-testmint]').hidden = !me || !DEVNET
   conn.getMinimumBalanceForRentExemption(OFFER_LEN).then(async (a) => {
     const b = await conn.getMinimumBalanceForRentExemption(165)
     $('[data-rent]').textContent = sol(BigInt(a + b))
@@ -565,7 +565,7 @@ async function renderSell() {
     const infos = await Promise.all(held.slice(0, 12).map((h) => tokenInfo(h.mint).catch(() => null)))
     if (wallets.publicKey?.toBase58() !== me.toBase58()) return
     if (!held.length) {
-      box.innerHTML = '<p class="muted">No tokens in this wallet on devnet. Mint some test ones below.</p>'
+      box.innerHTML = DEVNET ? '<p class="muted">No tokens in this wallet on devnet. Mint some test ones below.</p>' : '<p class="muted">No tokens in this wallet. Paste a mint address below, or connect the wallet that holds them.</p>'
     } else {
       box.innerHTML = held.slice(0, 12).map((h, i) => {
         const info = infos[i]
@@ -606,7 +606,7 @@ async function pickToken(mint: PublicKey, tries = 1) {
     info = await tokenInfo(mint).catch(() => null)
   }
   if (!info) {
-    $('[data-err]').textContent = "That address isn't a token on devnet. Check you copied the mint address."
+    $('[data-err]').textContent = "That address isn't a token. Check you copied the mint address."
     return
   }
   if (!info.ok) {
@@ -833,7 +833,7 @@ async function renderOffer() {
     }
   } catch (e) {
     if (stale()) return
-    box.innerHTML = `<div class="empty"><h3>Can't reach devnet.</h3><p>${esc(explain(e))}</p></div>`
+    box.innerHTML = `<div class="empty"><h3>Can't reach Solana.</h3><p>${esc(explain(e))}</p></div>`
     return
   }
   if (stale()) return
@@ -1248,7 +1248,7 @@ async function renderAlerts() {
   } catch (e) {
     el.innerHTML = e instanceof NoHistory
       ? `<div class="empty"><h3>Busy. Try again in a minute.</h3><p>Alerts read your wallet's transactions, and the RPC is turning reads away for a moment.</p><button class="btn btn--ghost" data-alerts-again>Try again</button></div>`
-      : `<div class="empty"><h3>Can't reach devnet.</h3><p>${esc(explain(e))}</p></div>`
+      : `<div class="empty"><h3>Can't reach Solana.</h3><p>${esc(explain(e))}</p></div>`
   }
 }
 

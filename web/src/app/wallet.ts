@@ -4,7 +4,8 @@ import { PublicKey, Transaction, VersionedTransaction, type Keypair } from '@sol
 import { conn } from './chain'
 
 // Wallets that follow the Wallet Standard (Phantom, Solflare, Backpack and others) show up here by themselves.
-const CHAIN = 'solana:devnet'
+import { CLUSTER } from '../shared/config'
+const CHAIN = `solana:${CLUSTER}` as const
 const KEY = 'offcurve.wallet'
 
 type Listener = () => void
@@ -87,7 +88,7 @@ class Wallets {
     this.emit()
   }
 
-  /** Sign with the wallet (after any extra keypairs), send to devnet and wait for it to land. */
+  /** Sign with the wallet (after any extra keypairs), send it and wait for it to land. */
   async send(tx: Transaction, extra: Keypair[] = [], onStage?: (s: string) => void): Promise<string> {
     if (!this.wallet || !this.account) throw new Error('Connect a wallet first.')
     const payer = new PublicKey(this.account.address)

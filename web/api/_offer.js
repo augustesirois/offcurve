@@ -42,9 +42,15 @@ async function rpc(url, method, params) {
 
 /** The offer, or null if the address isn't an open offcurve offer. */
 export async function readOffer(key) {
-  const url = process.env.HELIUS_RPC_URL
-  if (!url || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(key ?? '')) return null
-  const v = (await rpc(url, 'getAccountInfo', [key, { encoding: 'base64' }]))?.value
+  const env = process.env.HELIUS_RPC_URL
+  if (!env || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(key ?? '')) return null
+  // the desk is on mainnet; links shared while it was on devnet still get their picture
+  let url, v
+  for (const net of ['mainnet', 'devnet']) {
+    url = env.replace(/\/\/(devnet|mainnet)\.helius-rpc\.com/, `//${net}.helius-rpc.com`)
+    v = (await rpc(url, 'getAccountInfo', [key, { encoding: 'base64' }]))?.value
+    if (v) break
+  }
   if (!v || !PROGRAMS[v.owner]) return null
   const d = Uint8Array.from(atob(v.data[0]), (c) => c.charCodeAt(0))
   if (d.length !== 168 || d[0] !== 1) return null

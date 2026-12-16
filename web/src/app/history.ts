@@ -4,7 +4,7 @@ import { Connection, PublicKey, type VersionedTransactionResponse } from '@solan
 import { PROGRAM } from './chain'
 import { RPC_URL } from '../shared/config'
 
-// Its own connection, one that doesn't sit out rate limits: the public devnet RPC allows web pages only
+// Its own connection, one that doesn't sit out rate limits: a public RPC allows web pages only
 // a few transaction reads a minute, and web3.js would otherwise wait and retry for many seconds.
 const conn = new Connection(RPC_URL, { commitment: 'confirmed', disableRetryOnRateLimit: true })
 

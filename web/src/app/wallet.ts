@@ -88,7 +88,8 @@ class Wallets {
     this.emit()
   }
 
-  /** Sign with the wallet (after any extra keypairs), send it and wait for it to land. */
+  /** Sign with the wallet first, then any extra keypairs (Phantom blocks transactions that arrive already
+   *  signed by someone else, and may add its own instructions), send it and wait for it to land. */
   async send(tx: Transaction, extra: Keypair[] = [], onStage?: (s: string) => void): Promise<string> {
     if (!this.wallet || !this.account) throw new Error('Connect a wallet first.')
     const payer = new PublicKey(this.account.address)
@@ -103,7 +104,6 @@ class Wallets {
     this.lastHash = blockhash
     tx.recentBlockhash = blockhash
     tx.feePayer = payer
-    if (extra.length) tx.partialSign(...extra)
     // catch the program's refusal before bothering the wallet
     // simulate the exact message the wallet will sign (a legacy Transaction would be re-simulated under
     // web3.js's cached blockhash, which can be the previous identical buy's: AlreadyProcessed)
@@ -115,8 +115,17 @@ class Wallets {
     const [out] = await (this.wallet.features['solana:signTransaction'] as SignTx).signTransaction({
       account: this.account, transaction: bytes, chain: CHAIN,
     })
+    let raw: Uint8Array = out.signedTransaction
+    if (extra.length) {
+      // the wallet signed first: now the offer's own key signs what the wallet returned (if the wallet added
+      // instructions, this signature covers them too)
+      const back = Transaction.from(out.signedTransaction)
+      if (!back.feePayer?.equals(payer)) throw new Error('The wallet changed who pays for this. Nothing was sent.')
+      back.partialSign(...extra)
+      raw = back.serialize()
+    }
     onStage?.('Sending')
-    const sig = await conn.sendRawTransaction(out.signedTransaction, { skipPreflight: false, maxRetries: 3 })
+    const sig = await conn.sendRawTransaction(raw, { skipPreflight: false, maxRetries: 3 })
     onStage?.('Confirming')
     // Landed? A busy RPC doesn't end the wait, and before calling it expired we look once more, so a
     // transaction that landed is never reported as failed (which would invite a second, duplicate buy).

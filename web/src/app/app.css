@@ -322,7 +322,6 @@ body { min-height: 100vh; display: flex; flex-direction: column; }
 .mkt__sug b { font-family: var(--f-display); font-weight: 900; font-size: 20px; letter-spacing: -0.01em; }
 .mkt__sug:empty, .mkt__line:empty { display: none; }
 .mkt__line { margin-top: 6px !important; color: var(--grey); }
-.chip--mint { background: var(--mint); }
 .mkt__vs { margin-top: 10px !important; color: var(--blue); }
 .mkt__vs:empty, .mkt__fine:empty { display: none; }
 .mkt__fine { margin-top: 8px !important; color: var(--grey); font-size: 11px; }

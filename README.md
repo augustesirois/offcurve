@@ -1,3 +1,7 @@
+<a href="https://offcurve.trade"><img src="docs/banner.png" alt="offcurve: OTC desk for Solana, rules proven in Lean 4" width="100%"></a>
+
+**[Desk](https://desk.offcurve.trade)** · **[Website](https://offcurve.trade)** · **[Agents (MCP)](https://offcurve.trade/agents)** · **[@useoffcurve](https://x.com/useoffcurve)**
+
 # Lean OTC desk: the model and its proofs
 
 An over-the-counter desk for Solana tokens. A seller locks tokens in an offer at a fixed price in SOL.

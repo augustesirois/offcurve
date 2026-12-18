@@ -22,6 +22,11 @@ const rpcError = (status, message) => withCors(new Response(
 
 export async function handle(req) {
   if (req.method === 'OPTIONS') return withCors(new Response(null, { status: 204 }))
+  // A person who opens the address in a browser gets the page that explains it.
+  // MCP clients ask for text/event-stream or JSON, never text/html.
+  if (req.method === 'GET' && (req.headers.get('accept') || '').includes('text/html')) {
+    return new Response(null, { status: 302, headers: { location: '/agents', 'cache-control': 'no-store' } })
+  }
   if (req.method !== 'POST') return rpcError(405, 'This MCP server is stateless: send JSON-RPC with POST.')
   const text = await req.text()
   if (text.length > MAX_BODY) return rpcError(413, 'Request too large')

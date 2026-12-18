@@ -149,6 +149,16 @@ button { font: inherit; color: inherit; }
   width: 30px; height: 30px; border: 0; background: none; color: inherit; font: inherit; font-size: 18px; line-height: 1; cursor: pointer; opacity: 0.75;
 }
 .launch__x:hover { opacity: 1; }
+/* "$OFF is live" with the mint: not a link, so the address can be selected; the button copies it. */
+.launch__ca { margin-left: 0.9em; }
+.launch__mint, .launch__short { text-transform: none; } /* base58 is case-sensitive */
+.launch__mint { user-select: all; }
+.launch__short { display: none; }
+.launch__copy {
+  margin-left: 12px; height: 24px; padding: 0 10px; border: 0; cursor: pointer;
+  background: var(--ink); color: var(--paper); font: inherit; letter-spacing: inherit; text-transform: uppercase;
+}
+.launch__copy:hover { background: var(--blue); }
 html.has-launch body { padding-top: var(--launch-h); }
 html.has-launch .nav, html.has-launch .bar { top: var(--launch-h); }
 html.has-launch .hud__tl { top: calc(70px + var(--launch-h)); }
@@ -157,4 +167,7 @@ html.has-launch .hud__tl { top: calc(70px + var(--launch-h)); }
   /* the whole bar is the link, so on a phone the extras go */
   .launch__more, .launch__where, .launch__go { display: none; }
   .launch__link { padding: 0 36px 0 10px; }
+  .launch__mint { display: none; }
+  .launch__short { display: inline; }
+  .launch__copy { margin-left: 8px; }
 }

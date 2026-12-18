@@ -11,7 +11,7 @@ const LIVE_FOR = 7 * 24 * 3600_000 // the bar stays a week after the close
 const SALE = 'https://leanclient.app/presales/A5yQT5pc8D9hXQkJ7pBDmzptS4PQADX1MqqGgM2PsuKQ'
 const MINT = 'HrrPMWPWkKDAu36fAo29K34SRRAoecXYm63oXGH5U4cG'
 /** Set to true once Finalize has opened the pool. */
-const POOL_LIVE = false
+const POOL_LIVE = true
 
 type Phase = 'soon' | 'sale' | 'claim' | 'live'
 

@@ -1031,7 +1031,21 @@ async function paintOfferMarket(o: Offer) {
   const v = versus(mine, m.sol)
   dd.textContent = `${v.text} (${plain(m.sol)} SOL)`
   dd.title = `Jupiter's price now.${liqText(m.liquidityUsd)}`
+  // A buyer who doesn't look could pay many times the market: past 2× the market, say so loudly
+  // and keep Buy off until they tick the box. The program takes any price the seller sets; this is the desk's own guard.
+  const buy = document.querySelector<HTMLElement>('[data-buy]')
+  const warn = buy?.querySelector<HTMLElement>('[data-warn]')
+  if (!buy || !warn || !(mine > m.sol * OVER_MARKET)) return
+  const x = mine / m.sol
+  const much = x >= 10 ? `${Math.round(x).toLocaleString('en-US')}× the market price` : v.text
+  warn.querySelector('[data-warn-text]')!.innerHTML =
+    `<b>Check the price.</b> This offer asks ${plain(mine)} SOL per token: ${much}. ` +
+    `Jupiter has it at ${plain(m.sol)} SOL right now, so you can likely buy it for less elsewhere.${liqText(m.liquidityUsd)}`
+  warn.hidden = false
+  buy.dispatchEvent(new Event('market'))
 }
+/** Past this many times the market price, the buyer must tick a box before Buy works. */
+const OVER_MARKET = 2
 
 /** What the open offer page shows, to notice when the chain has moved on. */
 let shown: { key: string; sold: bigint; o: Offer } | null = null
@@ -1098,6 +1112,10 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
           </div>
           <p class="hint mono" data-qhint></p>
         </div>
+        <div class="warn mono" data-warn hidden>
+          <p data-warn-text></p>
+          <label class="warn__ack"><input type="checkbox" data-ack /> <span>I know this is above the market price and I still want to buy.</span></label>
+        </div>
         <dl class="sum mono">
           <div><dt>Price</dt><dd data-s="cost">—</dd></div>
           <div><dt>Desk fee, 0.5%</dt><dd data-s="fee">—</dd></div>
@@ -1143,9 +1161,9 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
     flash = null
   }
 
+  if (!out) paintOfferMarket(o)
   if (!reduced) {
     enter($$('.offer__title, .fill, .offer__meta, .share, .buy', box), 16, 0.06)
-  if (!out) paintOfferMarket(o)
     gsap.from($('.offer__title b', box), { duration: 0.8, scrambleText: { text: big, chars: out ? 'SOLDUT' : '0123456789' } })
   }
   if (fresh && mine) setTimeout(() => burst($('.done', box)), 250)
@@ -1181,6 +1199,9 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
   let ata = 0n // rent for the buyer's token account, if they don't have one for this coin yet
   let qty = (left * 25n) / 100n || left
   qtyIn.value = boxUnits(qty, dec)
+  const warn = $('[data-warn]', buy)
+  const ack = $<HTMLInputElement>('[data-ack]', buy)
+  const gated = () => !warn.hidden && !ack.checked
   const paint = () => {
     const ok = qty > 0n && qty <= left
     const c = ok ? cost(qty, o.price, o.amount) : 0n
@@ -1193,9 +1214,11 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
     $('[data-ata]', buy).hidden = ata === 0n
     s('get', ok ? `${fmtUnits(qty, dec)} $${sym}` : '—')
     s('total', ok ? `${sol(all, 9)} SOL` : '—')
-    takeBtn.disabled = !ok && !!me
+    const held = gated()
+    takeBtn.disabled = (!ok || held) && !!me
     if (me) {
-      takeBtn.innerHTML = ok ? `Buy for ${sol(all, 6)} SOL <span class="btn__arrow">↗</span>`
+      takeBtn.innerHTML = ok && held ? 'Tick the box above to buy'
+        : ok ? `Buy for ${sol(all, 6)} SOL <span class="btn__arrow">↗</span>`
         : qty > left ? `Only ${fmtUnits(left, dec, 2)} left` : 'Type how many to buy'
     }
     const raw = qtyIn.value
@@ -1208,6 +1231,8 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
       if (buy.isConnected) paint()
     }).catch(() => {})
   }
+  buy.addEventListener('market', () => paint())
+  ack.addEventListener('change', () => paint())
   const setChip = (pct: number | null) => $$('[data-q]', buy).forEach((b) => b.classList.toggle('is-on', Number(b.dataset.q) === pct))
   qtyIn.addEventListener('input', () => {
     const v = parseUnits(qtyIn.value, dec)
@@ -1236,6 +1261,7 @@ function paintOffer(box: HTMLElement, o: Offer, info: TokenInfo | null, fresh: b
   }))
   takeBtn.addEventListener('click', async () => {
     if (!wallets.publicKey) return openWallets()
+    if (gated()) return
     takeBtn.disabled = true
     buying = true
     // read the offer again first: a tab left open may be showing what was left minutes ago

@@ -199,6 +199,10 @@ body { min-height: 100vh; display: flex; flex-direction: column; }
 .note--mint { background: var(--mint); }
 .note--ink { background: var(--ink); color: var(--paper); }
 .note a { color: inherit; }
+.warn { display: grid; gap: 12px; padding: 14px; background: #ff3d1f; color: var(--ink); font-size: 12px; text-transform: none; }
+.warn b { text-transform: uppercase; }
+.warn__ack { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.warn__ack input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--ink); }
 .done { display: grid; gap: 12px; padding: 16px; background: var(--mint); }
 .empty .done { justify-self: stretch; max-width: 520px; }
 .done b { font-family: var(--f-display); font-weight: 900; font-stretch: 125%; font-size: 26px; text-transform: uppercase; line-height: 1; }

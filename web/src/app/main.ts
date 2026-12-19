@@ -411,7 +411,7 @@ function render() {
 // ───────── offers ─────────
 let offers: Offer[] | null = null
 let loading: Promise<Offer[]> | null = null
-let filter: 'all' | 'public' | 'me' = 'all'
+let filter: 'all' | 'public' | 'me' | 'far' = 'all'
 
 let offersAt = 0
 async function loadOffers(force = false): Promise<Offer[]> {
@@ -446,7 +446,23 @@ function tags(o: Offer) {
   return t.join('')
 }
 
-function card(o: Offer, info: TokenInfo | null, cta = 'Open offer') {
+/** Past this many times the market price an offer goes to the Danger zone, out of All and Open to anyone. */
+const FAR_OVER = 10
+/** How many times the market price each offer asks, by offer key; only offers whose token has a market price. */
+async function timesMarket(list: Offer[]): Promise<Map<string, number>> {
+  const mints = [...new Set(list.map((o) => o.mint.toBase58()))]
+  const prices = new Map((await Promise.all(mints.map(async (m) => [m, await marketPrice(m)] as const))))
+  const out = new Map<string, number>()
+  for (const o of list) {
+    const m = prices.get(o.mint.toBase58())
+    if (!m?.price || !m.sol || o.amount === 0n) continue
+    out.set(o.key.toBase58(), Number(o.price) / 1e9 / (Number(o.amount) / 10 ** o.decimals) / m.sol)
+  }
+  return out
+}
+const timesText = (x: number) => `${x >= 1000 ? Math.round(x).toLocaleString('en-US') : x >= 100 ? Math.round(x) : x.toFixed(1).replace(/\.0$/, '')}× market`
+
+function card(o: Offer, info: TokenInfo | null, cta = 'Open offer', far?: number) {
   const dec = o.decimals
   const left = o.amount - o.sold
   const sym = info?.symbol ?? short(o.mint)
@@ -460,7 +476,7 @@ function card(o: Offer, info: TokenInfo | null, cta = 'Open offer') {
         <img class="tok__pic" src="${tokenPic(o.mint)}" data-pic="${o.mint.toBase58()}" alt="" />
         <div><div class="card__sym" title="$${esc(sym)}">$${esc(sym)}</div><span class="tok__mint mono" title="${o.mint.toBase58()}">mint ${short(o.mint)}</span></div>
       </div>
-      <div class="card__tags mono">${tags(o)}</div>
+      <div class="card__tags mono">${far ? `<span class="tag tag--far">${timesText(far)}</span>` : ''}${tags(o)}</div>
     </div>
     ${fillBar(o)}
     <dl class="card__rows mono">
@@ -474,13 +490,13 @@ function card(o: Offer, info: TokenInfo | null, cta = 'Open offer') {
   </a>`
 }
 
-async function paintCards(el: HTMLElement, list: Offer[], empty: string, cta?: string) {
+async function paintCards(el: HTMLElement, list: Offer[], empty: string, cta?: string, far?: Map<string, number>) {
   if (!list.length) {
     el.innerHTML = empty
     return
   }
   const infos = await Promise.all(list.map((o) => tokenInfo(o.mint).catch(() => null)))
-  el.innerHTML = list.map((o, i) => card(o, infos[i], cta)).join('')
+  el.innerHTML = list.map((o, i) => card(o, infos[i], cta, far?.get(o.key.toBase58()))).join('')
   if (!reduced) {
     enter($$('.card', el), 18, 0.04)
     const stamps = $$('.stamp', el)
@@ -496,17 +512,34 @@ async function renderOffers(force = false) {
     const me = wallets.publicKey
     // private offers travel by link: the list shows only the ones for you, or yours
     const forMe = (o: Offer) => !!(me && o.taker?.equals(me))
+    const mine = (o: Offer) => !!(me && o.seller.equals(me))
+    // offers asking FAR_OVER× the market or more live in the Danger zone, so the main lists stay sane;
+    // a seller still sees their own in All, and a private offer for you stays in For me
+    const times = await timesMarket(all.filter((o) => !soldOut(o)))
+    const isFar = (o: Offer) => (times.get(o.key.toBase58()) ?? 0) >= FAR_OVER
+    const visible = (o: Offer) => !o.taker || forMe(o) || mine(o)
     const show = (o: Offer) =>
-      filter === 'public' ? !o.taker : filter === 'me' ? forMe(o) : !o.taker || forMe(o) || !!(me && o.seller.equals(me))
+      filter === 'public' ? !o.taker && !isFar(o)
+        : filter === 'me' ? forMe(o)
+        : filter === 'far' ? visible(o) && isFar(o)
+        : visible(o) && (!isFar(o) || mine(o))
     const rank = (o: Offer) => (soldOut(o) ? 2 : expired(o) ? 1 : 0)
     const list = all.filter(show).sort((a, b) => rank(a) - rank(b))
+    const farCount = all.filter((o) => visible(o) && isFar(o) && !soldOut(o) && !expired(o)).length
+    $('[data-far-count]').textContent = farCount ? ` · ${farCount}` : ''
     $('[data-count]').textContent = `/// ${all.filter((o) => !soldOut(o)).length}`
+    $('[data-far-note]').hidden = filter !== 'far'
+    const empty = filter === 'me'
+      ? ['Nothing for you yet.', 'When someone makes a private offer for your wallet, it shows up here.']
+      : filter === 'far'
+        ? ['Nothing in here.', `No offer is asking ${FAR_OVER}× the market price or more right now.`]
+        : ['Quiet desk.', 'No open offers right now. Be the first: lock a bag, share the link, see who bites.']
     await paintCards(el, list, `
       <div class="empty">
-        <h3>${filter === 'me' ? 'Nothing for you yet.' : 'Quiet desk.'}</h3>
-        <p>${filter === 'me' ? 'When someone makes a private offer for your wallet, it shows up here.' : 'No open offers right now. Be the first: lock a bag, share the link, see who bites.'}</p>
+        <h3>${empty[0]}</h3>
+        <p>${empty[1]}</p>
         <a class="btn" href="./#sell">Make an offer <span class="btn__arrow">↗</span></a>
-      </div>`)
+      </div>`, undefined, filter === 'far' || filter === 'me' || filter === 'all' ? new Map([...times].filter(([, x]) => x >= FAR_OVER)) : undefined)
   } catch (e) {
     el.innerHTML = `<div class="empty"><h3>Can't reach Solana.</h3><p>${esc(explain(e))}</p><button class="btn btn--ghost" data-refresh>Try again</button></div>`
   }
